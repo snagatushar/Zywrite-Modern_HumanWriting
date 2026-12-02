@@ -1,0 +1,448 @@
+const DB_NAME = 'inknote-human-notes-db';
+const DB_VERSION = 1;
+
+const STORES = {
+  SUBJECTS: 'subjects',
+  NOTES: 'notes',
+  META: 'meta',
+};
+
+const LS_FALLBACK_KEY = 'inknote_fallback_v1';
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (event) => {
+      const db = event.target.result;
+      if (!db.objectStoreNames.contains(STORES.SUBJECTS)) {
+        db.createObjectStore(STORES.SUBJECTS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.NOTES)) {
+        const noteStore = db.createObjectStore(STORES.NOTES, { keyPath: 'id' });
+        noteStore.createIndex('subjectId', 'subjectId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STORES.META)) {
+        db.createObjectStore(STORES.META, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function getAllFromStore(storeName) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
+    const req = store.getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function replaceStoreItems(storeName, items) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    store.clear();
+    for (const item of items) {
+      store.put(item);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getMetaValue(key) {
+  try {
+    const db = await openDB();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORES.META, 'readonly');
+      const req = tx.objectStore(STORES.META).get(key);
+      req.onsuccess = () => resolve(req.result ? req.result.value : null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function setMetaValue(key, value) {
+  try {
+    const db = await openDB();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORES.META, 'readwrite');
+      tx.objectStore(STORES.META).put({ key, value });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function loadWorkspace() {
+  try {
+    const [subjects, notes] = await Promise.all([
+      getAllFromStore(STORES.SUBJECTS),
+      getAllFromStore(STORES.NOTES),
+    ]);
+    return { subjects, notes, backend: 'indexeddb' };
+  } catch {
+    try {
+      const raw = localStorage.getItem(LS_FALLBACK_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          subjects: parsed.subjects || [],
+          notes: parsed.notes || [],
+          backend: 'localstorage',
+        };
+      }
+    } catch {
+      // ignore parse errors
+    }
+    return { subjects: [], notes: [], backend: 'memory' };
+  }
+}
+
+export async function saveWorkspace(subjects, notes) {
+  try {
+    await Promise.all([
+      replaceStoreItems(STORES.SUBJECTS, subjects),
+      replaceStoreItems(STORES.NOTES, notes),
+    ]);
+    return 'indexeddb';
+  } catch {
+    try {
+      localStorage.setItem(
+        LS_FALLBACK_KEY,
+        JSON.stringify({ subjects, notes, updatedAt: Date.now() })
+      );
+      return 'localstorage';
+    } catch {
+      return 'memory';
+    }
+  }
+}
+
+// ==========================================
+// Native PC Folder Sync (File System Access API)
+// ==========================================
+
+export function isFileSystemSupported() {
+  return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+}
+
+export async function pickLocalFolder() {
+  if (!isFileSystemSupported()) {
+    throw new Error(
+      'Native folder access requires Chrome, Edge, or Brave on desktop. Your notes are still saved offline in IndexedDB.'
+    );
+  }
+  const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+  await setMetaValue('pcFolderHandle', handle);
+  return handle;
+}
+
+export async function getSavedFolderHandle() {
+  return await getMetaValue('pcFolderHandle');
+}
+
+export async function clearSavedFolderHandle() {
+  await setMetaValue('pcFolderHandle', null);
+}
+
+export async function verifyFolderPermission(handle, requestIfNeeded = false) {
+  if (!handle) return false;
+  try {
+    const opts = { mode: 'readwrite' };
+    if ((await handle.queryPermission(opts)) === 'granted') {
+      return true;
+    }
+    if (requestIfNeeded && (await handle.requestPermission(opts)) === 'granted') {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeFileName(name) {
+  const cleaned = (name || 'Untitled')
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.slice(0, 60) || 'Untitled';
+}
+
+function noteToReadableMarkdown(note, subjectName) {
+  const lines = [
+    `# ${note.title || 'Untitled Note'}`,
+    `Subject: ${subjectName || 'General'}`,
+    `Updated: ${new Date(note.updatedAt).toLocaleString()}`,
+    '',
+    '---',
+    '',
+  ];
+
+  for (const block of note.blocks || []) {
+    if (block.type === 'text') {
+      lines.push(block.content || '');
+      lines.push('');
+    } else if (block.type === 'sticky') {
+      lines.push(`> **${block.label || 'Key Note'}:** ${block.content || ''}`);
+      lines.push('');
+    } else if (block.type === 'diagram') {
+      lines.push(`![Diagram: ${block.caption || 'Hand-drawn sketch'}](diagram-${block.id})`);
+      if (block.caption) {
+        lines.push(`*Diagram: ${block.caption}*`);
+      }
+      lines.push('');
+    }
+  }
+  return lines.join('\n');
+}
+
+async function writeFileToDir(dirHandle, fileName, contents) {
+  const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+  const writable = await fileHandle.createWritable();
+  await writable.write(contents);
+  await writable.close();
+}
+
+export async function syncAllToLocalFolder(dirHandle, subjects, notes) {
+  const permitted = await verifyFolderPermission(dirHandle, false);
+  if (!permitted) {
+    throw new Error('Folder permission not granted');
+  }
+
+  // Write master index
+  await writeFileToDir(
+    dirHandle,
+    'zywrite-backup.json',
+    JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), subjects, notes }, null, 2)
+  );
+
+  // Organize into Subject folders with both JSON (editable) and Markdown (human readable)
+  const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+  for (const subject of subjects) {
+    const folderName = sanitizeFileName(`${subject.icon || ''} ${subject.name}`);
+    const subjectDir = await dirHandle.getDirectoryHandle(folderName, { create: true });
+    const subjectNotes = notes.filter((n) => n.subjectId === subject.id);
+
+    for (const note of subjectNotes) {
+      const base = `${sanitizeFileName(note.title)}_${note.id.slice(0, 6)}`;
+      await writeFileToDir(subjectDir, `${base}.json`, JSON.stringify(note, null, 2));
+      await writeFileToDir(
+        subjectDir,
+        `${base}.md`,
+        noteToReadableMarkdown(note, subjectMap.get(note.subjectId)?.name)
+      );
+    }
+  }
+
+  return { syncedNotes: notes.length, syncedSubjects: subjects.length, at: Date.now() };
+}
+
+const SAFE_IMAGE_DATA_URL_RE =
+  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const SAFE_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
+const MAX_IMAGE_DATA_URL_LEN = 7 * 1024 * 1024; // ~5MB binary
+
+function safeStr(val, maxLen = 500, fallback = '') {
+  if (typeof val !== 'string') return fallback;
+  return val.slice(0, maxLen);
+}
+
+function safeNum(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function sanitizeDiagramElement(el) {
+  if (!el || typeof el !== 'object' || Array.isArray(el)) return null;
+  const allowedTools = new Set([
+    'pen',
+    'highlighter',
+    'eraser',
+    'line',
+    'arrow',
+    'rect',
+    'circle',
+    'diamond',
+    'text',
+  ]);
+  if (!allowedTools.has(el.tool)) return null;
+
+  const clean = {
+    id: safeStr(el.id, 64, `el-${Date.now()}`),
+    tool: el.tool,
+    color: SAFE_HEX_RE.test(el.color) ? el.color : '#1d4ed8',
+    width: safeNum(el.width, 0.5, 20, 2.5),
+  };
+
+  if (Array.isArray(el.points)) {
+    clean.points = el.points
+      .slice(0, 10000)
+      .filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
+      .map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+  }
+  if (el.start && Number.isFinite(Number(el.start.x)) && Number.isFinite(Number(el.start.y))) {
+    clean.start = { x: Number(el.start.x), y: Number(el.start.y) };
+  }
+  if (el.end && Number.isFinite(Number(el.end.x)) && Number.isFinite(Number(el.end.y))) {
+    clean.end = { x: Number(el.end.x), y: Number(el.end.y) };
+  }
+  if (typeof el.text === 'string') {
+    clean.text = el.text.slice(0, 500);
+  }
+  return clean;
+}
+
+function sanitizeBlock(blk) {
+  if (!blk || typeof blk !== 'object' || Array.isArray(blk)) return null;
+  const id = safeStr(blk.id, 64, `blk-${Date.now()}`);
+
+  if (blk.type === 'text') {
+    return {
+      id,
+      type: 'text',
+      fontId: typeof blk.fontId === 'string' ? blk.fontId.slice(0, 40) : null,
+      content: safeStr(blk.content, 200000, ''),
+    };
+  }
+
+  if (blk.type === 'sticky') {
+    const allowedColors = new Set(['yellow', 'pink', 'green', 'blue']);
+    return {
+      id,
+      type: 'sticky',
+      color: allowedColors.has(blk.color) ? blk.color : 'yellow',
+      label: safeStr(blk.label, 160, ''),
+      content: safeStr(blk.content, 20000, ''),
+    };
+  }
+
+  if (blk.type === 'diagram') {
+    let backgroundImage = null;
+    if (
+      typeof blk.backgroundImage === 'string' &&
+      blk.backgroundImage.length <= MAX_IMAGE_DATA_URL_LEN &&
+      SAFE_IMAGE_DATA_URL_RE.test(blk.backgroundImage)
+    ) {
+      backgroundImage = blk.backgroundImage;
+    }
+
+    const elements = Array.isArray(blk.elements)
+      ? blk.elements.slice(0, 2000).map(sanitizeDiagramElement).filter(Boolean)
+      : [];
+
+    return {
+      id,
+      type: 'diagram',
+      height: safeNum(blk.height, 180, 700, 270),
+      caption: safeStr(blk.caption, 300, ''),
+      sketchy: blk.sketchy !== false,
+      backgroundImage,
+      elements,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Strictly validates and sanitizes imported workspace backups to prevent
+ * prototype pollution, malformed state, or unsafe data URI injection.
+ */
+export function sanitizeWorkspaceBackup(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Invalid backup structure.');
+  }
+  if (!Array.isArray(raw.subjects) || !Array.isArray(raw.notes)) {
+    throw new Error('Backup must contain subjects and notes arrays.');
+  }
+
+  const subjects = raw.subjects
+    .slice(0, 200)
+    .filter((s) => s && typeof s === 'object' && !Array.isArray(s))
+    .map((s) => ({
+      id: safeStr(s.id, 64, `subj-${Date.now()}`),
+      name: safeStr(s.name, 100, 'Untitled Subject'),
+      color: SAFE_HEX_RE.test(s.color) ? s.color : '#2563eb',
+      icon: safeStr(s.icon, 16, '📘'),
+      createdAt: safeNum(s.createdAt, 0, 9999999999999, Date.now()),
+    }));
+
+  const notes = raw.notes
+    .slice(0, 2000)
+    .filter((n) => n && typeof n === 'object' && !Array.isArray(n))
+    .map((n) => {
+      const styleObj = n.style && typeof n.style === 'object' ? n.style : {};
+      const blocks = Array.isArray(n.blocks)
+        ? n.blocks.slice(0, 500).map(sanitizeBlock).filter(Boolean)
+        : [];
+      return {
+        id: safeStr(n.id, 64, `note-${Date.now()}`),
+        subjectId: safeStr(n.subjectId, 64, subjects[0]?.id || 'subj-default'),
+        title: safeStr(n.title, 200, 'Untitled Note'),
+        createdAt: safeNum(n.createdAt, 0, 9999999999999, Date.now()),
+        updatedAt: safeNum(n.updatedAt, 0, 9999999999999, Date.now()),
+        style: {
+          fontId: safeStr(styleObj.fontId, 40, 'caveat'),
+          inkId: safeStr(styleObj.inkId, 40, 'royal-blue'),
+          paperId: safeStr(styleObj.paperId, 40, 'ruled'),
+          fontSize: safeNum(styleObj.fontSize, 14, 36, 22),
+          humanize: styleObj.humanize !== false,
+        },
+        blocks: blocks.length > 0 ? blocks : [{ id: `blk-${Date.now()}`, type: 'text', content: '' }],
+      };
+    });
+
+  return { subjects, notes };
+}
+
+export async function importFromLocalFolder(dirHandle) {
+  const permitted = await verifyFolderPermission(dirHandle, true);
+  if (!permitted) {
+    throw new Error('Permission denied to read local folder');
+  }
+  try {
+    let fileHandle;
+    try {
+      fileHandle = await dirHandle.getFileHandle('zywrite-backup.json');
+    } catch {
+      fileHandle = await dirHandle.getFileHandle('inknote-backup.json');
+    }
+    const file = await fileHandle.getFile();
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    return sanitizeWorkspaceBackup(parsed);
+  } catch (err) {
+    throw new Error(err?.message || 'No zywrite-backup.json found in the selected folder.');
+  }
+}
+
+export function downloadBackupFile(subjects, notes) {
+  const payload = JSON.stringify(
+    { version: 1, exportedAt: new Date().toISOString(), subjects, notes },
+    null,
+    2
+  );
+  const blob = new Blob([payload], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `zywrite-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
