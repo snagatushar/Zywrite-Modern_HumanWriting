@@ -7,6 +7,7 @@ import DiagramBlock from './components/DiagramBlock';
 import StickyBlock from './components/StickyBlock';
 import PasteWizardModal from './components/PasteWizardModal';
 import StorageModal from './components/StorageModal';
+import AboutPage from './components/AboutPage';
 import {
   DEFAULT_NOTE_STYLE,
   HANDWRITING_FONTS,
@@ -41,6 +42,7 @@ export default function App() {
   const [storageBackend, setStorageBackend] = useState('indexeddb');
 
   const [readOnlyPreview, setReadOnlyPreview] = useState(false);
+  const [activeView, setActiveView] = useState('editor'); // 'editor' | 'about'
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [storageModalOpen, setStorageModalOpen] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
@@ -515,13 +517,30 @@ export default function App() {
         notes={notes}
         activeSubjectId={activeSubjectId}
         activeNoteId={activeNoteId}
-        onSelectSubject={handleSelectSubject}
-        onSelectNote={setActiveNoteId}
-        onCreateSubject={handleCreateSubject}
+        onSelectSubject={(id) => {
+          handleSelectSubject(id);
+          setActiveView('editor');
+        }}
+        onSelectNote={(id) => {
+          setActiveNoteId(id);
+          setActiveView('editor');
+        }}
+        onCreateSubject={(sub) => {
+          handleCreateSubject(sub);
+          setActiveView('editor');
+        }}
         onDeleteSubject={handleDeleteSubject}
-        onCreateNote={handleCreateNote}
+        onCreateNote={() => {
+          handleCreateNote();
+          setActiveView('editor');
+        }}
         onDeleteNote={handleDeleteNote}
         onOpenStorageModal={() => setStorageModalOpen(true)}
+        onOpenAbout={() => {
+          setActiveView((v) => (v === 'about' ? 'editor' : 'about'));
+          setSidebarMobileOpen(false);
+        }}
+        activeView={activeView}
         folderName={folderHandle?.name || null}
         storageBackend={storageBackend}
         isOpenMobile={sidebarMobileOpen}
@@ -536,29 +555,34 @@ export default function App() {
       )}
 
       <div className="main-column">
-        <Toolbar
-          noteStyle={noteStyle}
-          onUpdateStyle={(patch) =>
-            updateActiveNote((n) => ({
-              ...n,
-              style: { ...DEFAULT_NOTE_STYLE, ...(n.style || {}), ...patch },
-            }))
-          }
-          readOnlyPreview={readOnlyPreview}
-          onTogglePreview={() => setReadOnlyPreview((v) => !v)}
-          onOpenPasteWizard={() => setPasteModalOpen(true)}
-          onAddTextBlock={() => handleAppendBlock('text')}
-          onAddDiagramBlock={() => handleAppendBlock('diagram')}
-          onAddStickyBlock={() => handleAppendBlock('sticky')}
-          onPrintPdf={() => window.print()}
-          onOpenStorageModal={() => setStorageModalOpen(true)}
-          onToggleSidebar={() => setSidebarMobileOpen((v) => !v)}
-          folderName={folderHandle?.name || null}
-          installPromptEvent={installPromptEvent}
-          onInstallPwa={handleInstallPwa}
-        />
+        {activeView === 'about' ? (
+          <AboutPage onBack={() => setActiveView('editor')} />
+        ) : (
+          <>
+            <Toolbar
+              noteStyle={noteStyle}
+              onUpdateStyle={(patch) =>
+                updateActiveNote((n) => ({
+                  ...n,
+                  style: { ...DEFAULT_NOTE_STYLE, ...(n.style || {}), ...patch },
+                }))
+              }
+              readOnlyPreview={readOnlyPreview}
+              onTogglePreview={() => setReadOnlyPreview((v) => !v)}
+              onOpenPasteWizard={() => setPasteModalOpen(true)}
+              onAddTextBlock={() => handleAppendBlock('text')}
+              onAddDiagramBlock={() => handleAppendBlock('diagram')}
+              onAddStickyBlock={() => handleAppendBlock('sticky')}
+              onPrintPdf={() => window.print()}
+              onOpenStorageModal={() => setStorageModalOpen(true)}
+              onOpenAbout={() => setActiveView('about')}
+              onToggleSidebar={() => setSidebarMobileOpen((v) => !v)}
+              folderName={folderHandle?.name || null}
+              installPromptEvent={installPromptEvent}
+              onInstallPwa={handleInstallPwa}
+            />
 
-        <main className="workspace-scroll">
+            <main className="workspace-scroll">
           {!activeNote ? (
             <div className="empty-workspace-card">
               <h2>
@@ -708,7 +732,9 @@ export default function App() {
               </div>
             </article>
           )}
-        </main>
+            </main>
+          </>
+        )}
       </div>
 
       <PasteWizardModal

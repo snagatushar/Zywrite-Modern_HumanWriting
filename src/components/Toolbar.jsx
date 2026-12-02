@@ -12,6 +12,7 @@ import {
   ChevronDown,
   Sparkles,
   Laptop,
+  Info,
 } from 'lucide-react';
 import { HANDWRITING_FONTS, INK_COLORS, PAPER_STYLES } from '../constants/styles';
 
@@ -26,6 +27,7 @@ export default function Toolbar({
   onAddStickyBlock,
   onPrintPdf,
   onOpenStorageModal,
+  onOpenAbout,
   onToggleSidebar,
   folderName,
   installPromptEvent,
@@ -200,6 +202,16 @@ export default function Toolbar({
         >
           <HardDrive size={14} />
           <span>{folderName ? 'PC Synced' : 'PC Storage'}</span>
+        </button>
+
+        <button
+          type="button"
+          className="tool-pill"
+          onClick={onOpenAbout}
+          title="About Zywrite & Open Source"
+        >
+          <Info size={14} />
+          <span>About</span>
         </button>
       </div>
 

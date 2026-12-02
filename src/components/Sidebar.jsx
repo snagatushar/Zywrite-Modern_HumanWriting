@@ -8,6 +8,7 @@ import {
   FolderSync,
   BookOpen,
   X,
+  Info,
 } from 'lucide-react';
 import { SUBJECT_COLORS, SUBJECT_ICONS } from '../constants/styles';
 
@@ -23,6 +24,8 @@ export default function Sidebar({
   onCreateNote,
   onDeleteNote,
   onOpenStorageModal,
+  onOpenAbout,
+  activeView,
   folderName,
   storageBackend,
   isOpenMobile,
@@ -250,7 +253,7 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Offline PC Storage Footer */}
+      {/* Offline PC Storage & About Footer */}
       <div className="sidebar-footer">
         <button type="button" className="storage-status-btn" onClick={onOpenStorageModal}>
           {folderName ? <FolderSync size={16} className="ok-icon" /> : <HardDrive size={16} />}
@@ -263,6 +266,15 @@ export default function Sidebar({
               Sync / Backup
             </div>
           </div>
+        </button>
+
+        <button
+          type="button"
+          className={`about-nav-btn ${activeView === 'about' ? 'active' : ''}`}
+          onClick={onOpenAbout}
+        >
+          <Info size={15} />
+          <span>About Zywrite &amp; Creator</span>
         </button>
       </div>
     </aside>

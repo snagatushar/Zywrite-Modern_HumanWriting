@@ -1,0 +1,184 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  PenTool,
+  ShieldCheck,
+  Code2,
+  Heart,
+  Github,
+  Linkedin,
+  HardDrive,
+  WifiOff,
+  FileDown,
+  Sparkles,
+  Layers,
+} from 'lucide-react';
+
+const KEY_FEATURES = [
+  { icon: BookOpen, text: 'Subject-wise notebook organization' },
+  { icon: Sparkles, text: 'Paste-friendly text cleaner & human-feel editor' },
+  { icon: PenTool, text: '12 bundled handwriting-style fonts' },
+  { icon: Layers, text: 'Inline drawing & diagram canvas anywhere' },
+  { icon: BookOpen, text: 'Customizable paper backgrounds (Ruled, Grid, Dotted, Blank)' },
+  { icon: HardDrive, text: 'Automatic local PC saving (IndexedDB + Folder Sync)' },
+  { icon: WifiOff, text: '100% offline access (PWA installable)' },
+  { icon: FileDown, text: 'PDF print export and portable JSON backups' },
+];
+
+const TECH_STACK = [
+  'React.js',
+  'JavaScript',
+  'IndexedDB',
+  'File System Access API',
+  'HTML5 Canvas',
+  'Progressive Web App (PWA)',
+  'Vite',
+];
+
+export default function AboutPage({ onBack }) {
+  const [imgSrc, setImgSrc] = useState('/S.NagaTushar.png');
+
+  return (
+    <div className="about-page-wrap">
+      <div className="about-container">
+        <button type="button" className="about-back-btn" onClick={onBack}>
+          <ArrowLeft size={16} />
+          <span>Back to Notebook</span>
+        </button>
+
+        {/* Hero */}
+        <section className="about-hero">
+          <div className="about-badge">Open Source · Offline-First · Zero Backend</div>
+          <h1>About Zywrite</h1>
+          <p className="about-tagline">Write Naturally. Learn Beautifully.</p>
+          <p className="about-lead">
+            <strong>Zywrite</strong> is an open-source, offline-first digital notebook designed for
+            students, developers, researchers, and lifelong learners. Our goal is to make
+            note-taking simple, creative, and organized.
+          </p>
+        </section>
+
+        {/* Creator Section */}
+        <section className="about-creator-card">
+          <div className="creator-photo-wrap">
+            <img
+              src={imgSrc}
+              alt="S. Naga Tushar — Creator of Zywrite"
+              className="creator-photo"
+              onError={() => {
+                if (imgSrc !== '/creator.svg') {
+                  setImgSrc('/creator.svg');
+                }
+              }}
+            />
+          </div>
+          <div className="creator-info">
+            <div className="creator-role">Created &amp; Maintained By</div>
+            <h2>S. Naga Tushar</h2>
+            <p className="creator-bio">
+              Built so every student can turn messy study text into clean, personal handwritten
+              notes with diagrams — stored safely on their own PC without paywalls, accounts, or
+              cloud lock-in.
+            </p>
+            <div className="creator-links">
+              <a
+                href="https://github.com/snagatushar/Zywrite-Modern_HumanWriting"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="social-btn github"
+              >
+                <Github size={16} />
+                <span>GitHub Repository</span>
+              </a>
+              <a
+                href="https://www.linkedin.com/in/nagatushar"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="social-btn linkedin"
+              >
+                <Linkedin size={16} />
+                <span>LinkedIn Profile</span>
+              </a>
+            </div>
+          </div>
+        </section>
+
+        {/* Why & Privacy Grid */}
+        <div className="about-two-col">
+          <section className="about-card">
+            <h3>Why this project?</h3>
+            <p>
+              Traditional note-taking applications can feel restrictive. We want to create a
+              flexible digital workspace where users can organize notes by subject, write in
+              different handwriting styles, sketch diagrams inline, and customize their own digital
+              notebooks.
+            </p>
+          </section>
+
+          <section className="about-card">
+            <div className="card-title-icon">
+              <ShieldCheck size={19} className="ok-icon" />
+              <h3>Privacy First</h3>
+            </div>
+            <p>
+              Your notes are stored locally on your device using IndexedDB and optional local PC
+              folder sync. Zywrite does not require a cloud database, telemetry, or user account.
+            </p>
+          </section>
+        </div>
+
+        {/* Key Features */}
+        <section className="about-card">
+          <h3>Key Features</h3>
+          <div className="features-grid">
+            {KEY_FEATURES.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.text} className="feature-pill-item">
+                  <Icon size={16} className="accent-icon" />
+                  <span>{item.text}</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Open Source & Technology */}
+        <div className="about-two-col">
+          <section className="about-card">
+            <div className="card-title-icon">
+              <Code2 size={19} className="accent-icon" />
+              <h3>Open Source</h3>
+            </div>
+            <p>
+              This project is developed as open-source software under the MIT License. Every student
+              and developer is welcome to explore the code, report issues, suggest improvements, and
+              contribute.
+            </p>
+          </section>
+
+          <section className="about-card">
+            <h3>Technology</h3>
+            <div className="tech-chips">
+              {TECH_STACK.map((tech) => (
+                <span key={tech} className="tech-chip">
+                  {tech}
+                </span>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* Built for Learning */}
+        <section className="about-footer-banner">
+          <Heart size={18} className="heart-icon" />
+          <div>
+            <strong>Built for Learning</strong> — Created with the belief that everyone deserves a
+            simple, flexible, and personal space to organize their knowledge.
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
