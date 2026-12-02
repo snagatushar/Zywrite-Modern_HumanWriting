@@ -28,8 +28,8 @@ export default function Sidebar({
   activeView,
   folderName,
   storageBackend,
-  isOpenMobile,
-  onCloseMobile,
+  isOpen,
+  onClose,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewSubject, setShowNewSubject] = useState(false);
@@ -65,7 +65,7 @@ export default function Sidebar({
   };
 
   return (
-    <aside className={`sidebar no-print ${isOpenMobile ? 'mobile-open' : ''}`}>
+    <aside className={`sidebar no-print ${isOpen ? 'open' : ''}`}>
       <div className="sidebar-brand">
         <div className="brand-left">
           <div className="brand-logo">✒️</div>
@@ -76,9 +76,9 @@ export default function Sidebar({
         </div>
         <button
           type="button"
-          className="mobile-close-btn"
-          onClick={onCloseMobile}
-          title="Close sidebar"
+          className="sidebar-close-btn"
+          onClick={onClose}
+          title="Hide sidebar (Esc)"
         >
           <X size={18} />
         </button>
@@ -224,7 +224,7 @@ export default function Sidebar({
                   className={`note-list-item ${isActive ? 'active' : ''}`}
                   onClick={() => {
                     onSelectNote(note.id);
-                    onCloseMobile();
+                    onClose();
                   }}
                 >
                   <div className="note-item-top">

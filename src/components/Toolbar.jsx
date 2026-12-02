@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  Menu,
+  PanelLeft,
   ClipboardPaste,
   PenTool,
   Type,
@@ -28,6 +28,7 @@ export default function Toolbar({
   onPrintPdf,
   onOpenStorageModal,
   onOpenAbout,
+  sidebarOpen,
   onToggleSidebar,
   folderName,
   installPromptEvent,
@@ -54,11 +55,12 @@ export default function Toolbar({
       <div className="toolbar-row">
         <button
           type="button"
-          className="mobile-menu-btn"
+          className={`sidebar-toggle-btn ${sidebarOpen ? 'active' : ''}`}
           onClick={onToggleSidebar}
-          title="Open subjects & notes"
+          title={sidebarOpen ? 'Hide subjects & notes sidebar' : 'Open subjects & notes sidebar'}
         >
-          <Menu size={18} />
+          <PanelLeft size={16} />
+          <span>Subjects</span>
         </button>
 
         {/* Handwriting Font Picker (12 styles with live preview) */}

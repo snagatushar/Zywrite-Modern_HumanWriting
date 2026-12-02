@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  PanelLeft,
   BookOpen,
   PenTool,
   ShieldCheck,
@@ -36,16 +37,22 @@ const TECH_STACK = [
   'Vite',
 ];
 
-export default function AboutPage({ onBack }) {
+export default function AboutPage({ onBack, onOpenSidebar }) {
   const [imgSrc, setImgSrc] = useState('/S.NagaTushar.png');
 
   return (
     <div className="about-page-wrap">
       <div className="about-container">
-        <button type="button" className="about-back-btn" onClick={onBack}>
-          <ArrowLeft size={16} />
-          <span>Back to Notebook</span>
-        </button>
+        <div className="about-top-nav">
+          <button type="button" className="about-back-btn" onClick={onOpenSidebar}>
+            <PanelLeft size={16} />
+            <span>Subjects</span>
+          </button>
+          <button type="button" className="about-back-btn" onClick={onBack}>
+            <ArrowLeft size={16} />
+            <span>Back to Notebook</span>
+          </button>
+        </div>
 
         {/* Hero */}
         <section className="about-hero">

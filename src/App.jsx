@@ -45,7 +45,7 @@ export default function App() {
   const [activeView, setActiveView] = useState('editor'); // 'editor' | 'about'
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [storageModalOpen, setStorageModalOpen] = useState(false);
-  const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // PC Folder Sync state
   const [folderHandle, setFolderHandle] = useState(null);
@@ -58,6 +58,16 @@ export default function App() {
 
   const saveTimerRef = useRef(null);
   const folderSyncTimerRef = useRef(null);
+
+  // Close sidebar on Escape key
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setSidebarOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen]);
 
   // Load workspace & saved folder handle on startup
   useEffect(() => {
@@ -533,30 +543,37 @@ export default function App() {
         onCreateNote={() => {
           handleCreateNote();
           setActiveView('editor');
+          setSidebarOpen(false);
         }}
         onDeleteNote={handleDeleteNote}
-        onOpenStorageModal={() => setStorageModalOpen(true)}
+        onOpenStorageModal={() => {
+          setStorageModalOpen(true);
+          setSidebarOpen(false);
+        }}
         onOpenAbout={() => {
           setActiveView((v) => (v === 'about' ? 'editor' : 'about'));
-          setSidebarMobileOpen(false);
+          setSidebarOpen(false);
         }}
         activeView={activeView}
         folderName={folderHandle?.name || null}
         storageBackend={storageBackend}
-        isOpenMobile={sidebarMobileOpen}
-        onCloseMobile={() => setSidebarMobileOpen(false)}
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
       />
 
-      {sidebarMobileOpen && (
+      {sidebarOpen && (
         <div
-          className="mobile-backdrop no-print"
-          onClick={() => setSidebarMobileOpen(false)}
+          className="sidebar-backdrop no-print"
+          onClick={() => setSidebarOpen(false)}
         />
       )}
 
       <div className="main-column">
         {activeView === 'about' ? (
-          <AboutPage onBack={() => setActiveView('editor')} />
+          <AboutPage
+            onBack={() => setActiveView('editor')}
+            onOpenSidebar={() => setSidebarOpen(true)}
+          />
         ) : (
           <>
             <Toolbar
@@ -576,7 +593,8 @@ export default function App() {
               onPrintPdf={() => window.print()}
               onOpenStorageModal={() => setStorageModalOpen(true)}
               onOpenAbout={() => setActiveView('about')}
-              onToggleSidebar={() => setSidebarMobileOpen((v) => !v)}
+              sidebarOpen={sidebarOpen}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
               folderName={folderHandle?.name || null}
               installPromptEvent={installPromptEvent}
               onInstallPwa={handleInstallPwa}
