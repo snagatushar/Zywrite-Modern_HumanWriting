@@ -1,3 +1,5 @@
+import { sanitizeRichHtml } from './sanitizeHtml';
+
 const DB_NAME = 'inknote-human-notes-db';
 const DB_VERSION = 1;
 
@@ -206,6 +208,15 @@ function noteToReadableMarkdown(note, subjectName) {
         lines.push(`*Diagram: ${block.caption}*`);
       }
       lines.push('');
+    } else if (block.type === 'table') {
+      if (block.title) lines.push(`### ${block.title}`);
+      const headers = block.headers || ['Column 1', 'Column 2'];
+      lines.push(`| ${headers.join(' | ')} |`);
+      lines.push(`| ${headers.map(() => '---').join(' | ')} |`);
+      for (const row of block.rows || []) {
+        lines.push(`| ${headers.map((_, i) => (row[i] || '').replace(/\n/g, ' ')).join(' | ')} |`);
+      }
+      lines.push('');
     }
   }
   return lines.join('\n');
@@ -317,7 +328,33 @@ function sanitizeBlock(blk) {
       id,
       type: 'text',
       fontId: typeof blk.fontId === 'string' ? blk.fontId.slice(0, 40) : null,
+      fontSize:
+        blk.fontSize !== undefined && blk.fontSize !== null
+          ? safeNum(blk.fontSize, 12, 56, null)
+          : null,
       content: safeStr(blk.content, 200000, ''),
+      html: typeof blk.html === 'string' ? sanitizeRichHtml(blk.html.slice(0, 400000)) : null,
+    };
+  }
+
+  if (blk.type === 'table') {
+    const headers = Array.isArray(blk.headers)
+      ? blk.headers.slice(0, 6).map((h) => safeStr(h, 80, 'Column'))
+      : ['Advantages', 'Disadvantages'];
+    const colCount = Math.max(2, headers.length);
+    const rows = Array.isArray(blk.rows)
+      ? blk.rows.slice(0, 100).map((r) =>
+          Array.isArray(r)
+            ? Array.from({ length: colCount }, (_, idx) => safeStr(r[idx], 4000, ''))
+            : Array.from({ length: colCount }, () => '')
+        )
+      : [['', '']];
+    return {
+      id,
+      type: 'table',
+      title: safeStr(blk.title, 160, 'Advantages vs Disadvantages'),
+      headers,
+      rows,
     };
   }
 
@@ -401,7 +438,7 @@ export function sanitizeWorkspaceBackup(raw) {
           fontId: safeStr(styleObj.fontId, 40, 'caveat'),
           inkId: safeStr(styleObj.inkId, 40, 'royal-blue'),
           paperId: safeStr(styleObj.paperId, 40, 'ruled'),
-          fontSize: safeNum(styleObj.fontSize, 14, 36, 22),
+          fontSize: safeNum(styleObj.fontSize, 12, 56, 22),
           humanize: styleObj.humanize !== false,
         },
         blocks: blocks.length > 0 ? blocks : [{ id: `blk-${Date.now()}`, type: 'text', content: '' }],

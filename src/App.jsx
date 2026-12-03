@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { PenTool, Type, StickyNote, Plus } from 'lucide-react';
+import { PenTool, Type, StickyNote, Table2, Plus } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Toolbar from './components/Toolbar';
 import TextBlock from './components/TextBlock';
 import DiagramBlock from './components/DiagramBlock';
 import StickyBlock from './components/StickyBlock';
+import TableBlock from './components/TableBlock';
 import PasteWizardModal from './components/PasteWizardModal';
 import StorageModal from './components/StorageModal';
 import AboutPage from './components/AboutPage';
@@ -41,7 +42,6 @@ export default function App() {
   const [activeNoteId, setActiveNoteId] = useState(null);
   const [storageBackend, setStorageBackend] = useState('indexeddb');
 
-  const [readOnlyPreview, setReadOnlyPreview] = useState(false);
   const [activeView, setActiveView] = useState('editor'); // 'editor' | 'about'
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [storageModalOpen, setStorageModalOpen] = useState(false);
@@ -307,12 +307,11 @@ export default function App() {
     });
   };
 
-  const handleInsertDiagramAtCursor = (blockId, cursorPos) => {
+  const handleInsertDiagramAtCursor = (blockId, splitData) => {
     updateActiveNote((note) => {
       const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
       if (idx === -1) return note;
       const target = note.blocks[idx];
-      const text = target.content || '';
       const newDiagram = {
         id: makeId('diag'),
         type: 'diagram',
@@ -323,23 +322,25 @@ export default function App() {
       };
 
       const nextBlocks = [...note.blocks];
-      if (
-        cursorPos !== null &&
-        cursorPos > 0 &&
-        cursorPos < text.length &&
-        text.slice(cursorPos).trim().length > 0
-      ) {
-        const beforeText = text.slice(0, cursorPos).trimEnd();
-        const afterText = text.slice(cursorPos).trimStart();
+      if (splitData && splitData.afterText?.trim()) {
         const afterBlock = {
           id: makeId('blk'),
           type: 'text',
-          content: afterText,
+          fontId: target.fontId || null,
+          fontSize: target.fontSize || null,
+          content: splitData.afterText,
+          html: splitData.afterHtml,
+          syncToken: Date.now(),
         };
         nextBlocks.splice(
           idx,
           1,
-          { ...target, content: beforeText },
+          {
+            ...target,
+            content: splitData.beforeText,
+            html: splitData.beforeHtml,
+            syncToken: Date.now() + 1,
+          },
           newDiagram,
           afterBlock
         );
@@ -347,7 +348,7 @@ export default function App() {
         // Insert diagram right below this block + an empty text block if this was the last one
         const inserts = [newDiagram];
         if (idx === nextBlocks.length - 1) {
-          inserts.push({ id: makeId('blk'), type: 'text', content: '' });
+          inserts.push({ id: makeId('blk'), type: 'text', content: '', html: '' });
         }
         nextBlocks.splice(idx + 1, 0, ...inserts);
       }
@@ -368,6 +369,25 @@ export default function App() {
       };
       const next = [...(note.blocks || [])];
       next.splice(idx + 1, 0, sticky);
+      return { ...note, blocks: next };
+    });
+  };
+
+  const handleInsertTableAfter = (blockId) => {
+    updateActiveNote((note) => {
+      const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
+      const tbl = {
+        id: makeId('tbl'),
+        type: 'table',
+        title: 'Advantages vs Disadvantages',
+        headers: ['Advantages', 'Disadvantages'],
+        rows: [
+          ['', ''],
+          ['', ''],
+        ],
+      };
+      const next = [...(note.blocks || [])];
+      next.splice(idx + 1, 0, tbl);
       return { ...note, blocks: next };
     });
   };
@@ -393,11 +413,23 @@ export default function App() {
           label: 'Important Note',
           content: '',
         };
+      } else if (type === 'table') {
+        block = {
+          id: makeId('tbl'),
+          type: 'table',
+          title: 'Advantages vs Disadvantages',
+          headers: ['Advantages', 'Disadvantages'],
+          rows: [
+            ['', ''],
+            ['', ''],
+          ],
+        };
       } else {
         block = {
           id: makeId('blk'),
           type: 'text',
           content: '',
+          html: '',
         };
       }
       return { ...note, blocks: [...(note.blocks || []), block] };
@@ -415,7 +447,6 @@ export default function App() {
         blocks: replaceAll ? newBlocks : [...cleanedExisting, ...newBlocks],
       };
     });
-    setReadOnlyPreview(false);
   };
 
   // Folder Sync & Backup handlers
@@ -584,11 +615,10 @@ export default function App() {
                   style: { ...DEFAULT_NOTE_STYLE, ...(n.style || {}), ...patch },
                 }))
               }
-              readOnlyPreview={readOnlyPreview}
-              onTogglePreview={() => setReadOnlyPreview((v) => !v)}
               onOpenPasteWizard={() => setPasteModalOpen(true)}
               onAddTextBlock={() => handleAppendBlock('text')}
               onAddDiagramBlock={() => handleAppendBlock('diagram')}
+              onAddTableBlock={() => handleAppendBlock('table')}
               onAddStickyBlock={() => handleAppendBlock('sticky')}
               onPrintPdf={() => window.print()}
               onOpenStorageModal={() => setStorageModalOpen(true)}
@@ -698,6 +728,25 @@ export default function App() {
                     );
                   }
 
+                  if (block.type === 'table') {
+                    return (
+                      <TableBlock
+                        key={block.id}
+                        block={block}
+                        fontFamily={fontMeta.family}
+                        inkHex={inkMeta.hex}
+                        fontSize={noteStyle.fontSize}
+                        humanize={noteStyle.humanize}
+                        onChange={handleUpdateBlock}
+                        onDelete={() => handleDeleteBlock(block.id)}
+                        onMoveUp={() => handleMoveBlock(index, -1)}
+                        onMoveDown={() => handleMoveBlock(index, 1)}
+                        isFirst={isFirst}
+                        isLast={isLast}
+                      />
+                    );
+                  }
+
                   return (
                     <TextBlock
                       key={block.id}
@@ -706,10 +755,10 @@ export default function App() {
                       inkHex={inkMeta.hex}
                       fontSize={noteStyle.fontSize}
                       humanize={noteStyle.humanize}
-                      readOnlyPreview={readOnlyPreview}
                       onChange={handleUpdateBlock}
                       onInsertDiagramAtCursor={handleInsertDiagramAtCursor}
                       onInsertStickyAfter={handleInsertStickyAfter}
+                      onInsertTableAfter={handleInsertTableAfter}
                       onDelete={() => handleDeleteBlock(block.id)}
                       onMoveUp={() => handleMoveBlock(index, -1)}
                       onMoveDown={() => handleMoveBlock(index, 1)}
@@ -738,6 +787,14 @@ export default function App() {
                 >
                   <PenTool size={15} />
                   <span>Add Hand-Drawn Diagram</span>
+                </button>
+                <button
+                  type="button"
+                  className="bottom-add-btn"
+                  onClick={() => handleAppendBlock('table')}
+                >
+                  <Table2 size={15} />
+                  <span>Add Comparison Table</span>
                 </button>
                 <button
                   type="button"

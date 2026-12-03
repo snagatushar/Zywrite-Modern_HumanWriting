@@ -5,10 +5,9 @@ import {
   PenTool,
   Type,
   StickyNote,
+  Table2,
   Printer,
   HardDrive,
-  Eye,
-  Edit3,
   ChevronDown,
   Sparkles,
   Laptop,
@@ -19,11 +18,10 @@ import { HANDWRITING_FONTS, INK_COLORS, PAPER_STYLES } from '../constants/styles
 export default function Toolbar({
   noteStyle,
   onUpdateStyle,
-  readOnlyPreview,
-  onTogglePreview,
   onOpenPasteWizard,
   onAddTextBlock,
   onAddDiagramBlock,
+  onAddTableBlock,
   onAddStickyBlock,
   onPrintPdf,
   onOpenStorageModal,
@@ -133,16 +131,47 @@ export default function Toolbar({
           ))}
         </select>
 
-        {/* Font Size */}
-        <div className="size-control" title="Handwriting size">
+        {/* Custom Font Size */}
+        <div className="size-control" title="Custom note text size (12px – 56px)">
           <span>Size</span>
+          <button
+            type="button"
+            className="size-step-btn"
+            onClick={() =>
+              onUpdateStyle({ fontSize: Math.max(12, noteStyle.fontSize - 2) })
+            }
+          >
+            -
+          </button>
+          <input
+            type="number"
+            min={12}
+            max={56}
+            className="size-num-input"
+            value={noteStyle.fontSize}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v) && v >= 12 && v <= 56) {
+                onUpdateStyle({ fontSize: Math.round(v) });
+              }
+            }}
+          />
           <input
             type="range"
-            min={17}
-            max={30}
+            min={12}
+            max={56}
             value={noteStyle.fontSize}
             onChange={(e) => onUpdateStyle({ fontSize: Number(e.target.value) })}
           />
+          <button
+            type="button"
+            className="size-step-btn"
+            onClick={() =>
+              onUpdateStyle({ fontSize: Math.min(56, noteStyle.fontSize + 2) })
+            }
+          >
+            +
+          </button>
         </div>
 
         {/* Humanize Feel Toggle */}
@@ -159,16 +188,6 @@ export default function Toolbar({
         <div className="toolbar-spacer" />
 
         {/* Right Actions */}
-        <button
-          type="button"
-          className={`tool-pill ${readOnlyPreview ? 'active' : ''}`}
-          onClick={onTogglePreview}
-          title="Toggle between Edit Mode and Highlighted Reader View"
-        >
-          {readOnlyPreview ? <Edit3 size={14} /> : <Eye size={14} />}
-          <span>{readOnlyPreview ? 'Edit Text' : 'Preview Ink'}</span>
-        </button>
-
         <button
           type="button"
           className="tool-pill accent"
@@ -227,6 +246,10 @@ export default function Toolbar({
         <button type="button" className="insert-chip primary" onClick={onAddDiagramBlock}>
           <PenTool size={13} />
           <span>+ Sketch / Diagram</span>
+        </button>
+        <button type="button" className="insert-chip" onClick={onAddTableBlock}>
+          <Table2 size={13} />
+          <span>+ Advantages / Difference Table</span>
         </button>
         <button type="button" className="insert-chip" onClick={onAddStickyBlock}>
           <StickyNote size={13} />

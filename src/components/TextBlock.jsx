@@ -1,48 +1,28 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   PenTool,
   Sparkles,
   StickyNote,
+  Table2,
   ChevronUp,
   ChevronDown,
   Trash2,
-  Highlighter,
+  Underline,
+  Bold,
+  Eraser,
 } from 'lucide-react';
 import { humanizePastedText, getHumanMicroStyle } from '../utils/humanizer';
-import { HANDWRITING_FONTS } from '../constants/styles';
+import { HANDWRITING_FONTS, HIGHLIGHT_COLORS } from '../constants/styles';
+import {
+  sanitizeRichHtml,
+  plainTextToSafeHtml,
+  htmlToPlainText,
+} from '../utils/sanitizeHtml';
 
-/**
- * Renders handwritten text with optional ==highlight== marker spans and
- * UPPERCASE: underlined headings when in Read/Print mode.
- */
-function renderFormattedHandwriting(text) {
-  if (!text) return null;
-  const lines = text.split('\n');
-  return lines.map((line, lineIdx) => {
-    const isHeading = /^[A-Z0-9][A-Z0-9\s/&-]{2,}:$/.test(line.trim());
-    const parts = line.split(/(==.+?==)/g);
-
-    const renderedParts = parts.map((part, i) => {
-      if (part.startsWith('==') && part.endsWith('==') && part.length > 4) {
-        return (
-          <mark key={i} className="hand-marker-highlight">
-            {part.slice(2, -2)}
-          </mark>
-        );
-      }
-      return <React.Fragment key={i}>{part}</React.Fragment>;
-    });
-
-    return (
-      <div
-        key={lineIdx}
-        className={`hand-preview-line ${isHeading ? 'hand-heading-line' : ''}`}
-      >
-        {renderedParts.length > 0 && line !== '' ? renderedParts : '\u00A0'}
-      </div>
-    );
-  });
-}
+const EXTRA_HIGHLIGHTS = [
+  ...HIGHLIGHT_COLORS,
+  { id: 'orange', name: 'Peach', rgba: 'rgba(253, 186, 116, 0.6)', border: '#f97316' },
+];
 
 export default function TextBlock({
   block,
@@ -50,10 +30,10 @@ export default function TextBlock({
   inkHex,
   fontSize,
   humanize,
-  readOnlyPreview,
   onChange,
   onInsertDiagramAtCursor,
   onInsertStickyAfter,
+  onInsertTableAfter,
   onDelete,
   onMoveUp,
   onMoveDown,
@@ -61,54 +41,276 @@ export default function TextBlock({
   isLast,
   canDelete,
 }) {
-  const textareaRef = useRef(null);
+  const editorRef = useRef(null);
+  const lastHtmlRef = useRef('');
+  const lastSyncTokenRef = useRef(block.syncToken || 0);
+  const savedRangeRef = useRef(null);
 
   const effectiveFontMeta =
     (block.fontId && HANDWRITING_FONTS.find((f) => f.id === block.fontId)) || fontMeta;
-  const computedSize = Math.round(fontSize * (effectiveFontMeta?.sizeScale || 1));
-  const lineHeight = effectiveFontMeta?.lineHeight || 32;
+  const activeBlockBaseSize = block.fontSize || fontSize;
+  const computedSize = Math.round(activeBlockBaseSize * (effectiveFontMeta?.sizeScale || 1));
+  const lineHeight = Math.max(
+    effectiveFontMeta?.lineHeight || 32,
+    Math.ceil(computedSize * 1.28)
+  );
 
-  const autoResize = () => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    const minH = lineHeight * 2;
-    const snapped = Math.max(minH, Math.ceil(el.scrollHeight / lineHeight) * lineHeight);
-    el.style.height = `${snapped}px`;
-  };
+  const [sizeDraft, setSizeDraft] = useState(String(activeBlockBaseSize));
 
   useEffect(() => {
-    if (!readOnlyPreview) {
-      autoResize();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [block.content, computedSize, lineHeight, effectiveFontMeta?.id, readOnlyPreview]);
+    setSizeDraft(String(activeBlockBaseSize));
+  }, [activeBlockBaseSize]);
 
-  const handleSplitAndInsertDiagram = () => {
-    const el = textareaRef.current;
-    const pos = el && typeof el.selectionStart === 'number' ? el.selectionStart : null;
-    onInsertDiagramAtCursor(block.id, pos);
+  // Initialize or externally sync innerHTML without disrupting active typing cursor
+  useEffect(() => {
+    const el = editorRef.current;
+    if (!el) return;
+
+    const initialHtml = block.html
+      ? sanitizeRichHtml(block.html)
+      : plainTextToSafeHtml(block.content || '');
+
+    const syncChanged = (block.syncToken || 0) !== lastSyncTokenRef.current;
+    if (lastHtmlRef.current === '' && el.innerHTML === '') {
+      el.innerHTML = initialHtml;
+      lastHtmlRef.current = el.innerHTML;
+      lastSyncTokenRef.current = block.syncToken || 0;
+    } else if (syncChanged) {
+      el.innerHTML = initialHtml;
+      lastHtmlRef.current = el.innerHTML;
+      lastSyncTokenRef.current = block.syncToken || 0;
+    }
+  }, [block.id, block.html, block.content, block.syncToken]);
+
+  const emitChange = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    const rawHtml = el.innerHTML;
+    lastHtmlRef.current = rawHtml;
+    const plain = (el.innerText || '').replace(/\r\n/g, '\n');
+    onChange({
+      ...block,
+      html: rawHtml,
+      content: plain,
+    });
+  };
+
+  const saveSelection = () => {
+    const sel = window.getSelection();
+    const el = editorRef.current;
+    if (!sel || sel.rangeCount === 0 || !el) return;
+    const range = sel.getRangeAt(0);
+    if (el.contains(range.commonAncestorContainer)) {
+      savedRangeRef.current = range.cloneRange();
+    }
+  };
+
+  const restoreSelection = () => {
+    const el = editorRef.current;
+    if (!el) return null;
+    el.focus();
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      return sel.getRangeAt(0);
+    }
+    if (savedRangeRef.current) {
+      sel.removeAllRanges();
+      sel.addRange(savedRangeRef.current);
+      return savedRangeRef.current;
+    }
+    return null;
+  };
+
+  const hasNonEmptySelection = () => {
+    const range = restoreSelection();
+    return range && !range.collapsed && range.toString().length > 0;
+  };
+
+  const wrapSelectionElement = (tagName, styles = {}, className = '') => {
+    const range = restoreSelection();
+    if (!range || range.collapsed) return false;
+
+    const wrapper = document.createElement(tagName);
+    if (className) wrapper.className = className;
+    Object.entries(styles).forEach(([k, v]) => {
+      wrapper.style[k] = v;
+    });
+
+    const fragment = range.extractContents();
+    // Flatten redundant same-tag wrappers inside the selection
+    if (tagName === 'mark') {
+      fragment.querySelectorAll('mark').forEach((m) => {
+        while (m.firstChild) m.parentNode.insertBefore(m.firstChild, m);
+        m.remove();
+      });
+    }
+    if (tagName === 'span' && styles.fontSize) {
+      fragment.querySelectorAll('span[style*="font-size"]').forEach((sp) => {
+        sp.style.fontSize = '';
+      });
+    }
+
+    wrapper.appendChild(fragment);
+    range.insertNode(wrapper);
+
+    const sel = window.getSelection();
+    const nextRange = document.createRange();
+    nextRange.selectNodeContents(wrapper);
+    sel.removeAllRanges();
+    sel.addRange(nextRange);
+    savedRangeRef.current = nextRange.cloneRange();
+    emitChange();
+    return true;
+  };
+
+  const handleToggleUnderline = () => {
+    const range = restoreSelection();
+    if (!range) return;
+    if (range.collapsed) return;
+    document.execCommand('underline', false, null);
+    saveSelection();
+    emitChange();
+  };
+
+  const handleToggleWavyUnderline = () => {
+    const range = restoreSelection();
+    if (!range || range.collapsed) return;
+
+    // If selection is already inside .hand-u-wavy, unwrap it
+    let node = range.commonAncestorContainer;
+    if (node.nodeType === Node.TEXT_NODE) node = node.parentNode;
+    const existingWavy = node?.closest?.('.hand-u-wavy');
+    if (existingWavy && editorRef.current?.contains(existingWavy)) {
+      const parent = existingWavy.parentNode;
+      while (existingWavy.firstChild) {
+        parent.insertBefore(existingWavy.firstChild, existingWavy);
+      }
+      existingWavy.remove();
+      emitChange();
+      return;
+    }
+
+    wrapSelectionElement('u', {}, 'hand-u-wavy');
+  };
+
+  const handleToggleBold = () => {
+    const range = restoreSelection();
+    if (!range || range.collapsed) return;
+    document.execCommand('bold', false, null);
+    saveSelection();
+    emitChange();
+  };
+
+  const handleHighlight = (rgba) => {
+    if (!hasNonEmptySelection()) return;
+    wrapSelectionElement('mark', { backgroundColor: rgba });
+  };
+
+  const handleClearHighlight = () => {
+    const range = restoreSelection();
+    if (!range || range.collapsed) return;
+
+    let node = range.commonAncestorContainer;
+    if (node.nodeType === Node.TEXT_NODE) node = node.parentNode;
+    const ancestorMark = node?.closest?.('mark');
+    if (ancestorMark && editorRef.current?.contains(ancestorMark)) {
+      const parent = ancestorMark.parentNode;
+      while (ancestorMark.firstChild) {
+        parent.insertBefore(ancestorMark.firstChild, ancestorMark);
+      }
+      ancestorMark.remove();
+      emitChange();
+      return;
+    }
+
+    const fragment = range.extractContents();
+    fragment.querySelectorAll('mark').forEach((m) => {
+      while (m.firstChild) m.parentNode.insertBefore(m.firstChild, m);
+      m.remove();
+    });
+    range.insertNode(fragment);
+    emitChange();
+  };
+
+  const applyCustomSize = (pxValue) => {
+    const clamped = Math.min(56, Math.max(12, Math.round(Number(pxValue) || 22)));
+    setSizeDraft(String(clamped));
+
+    const sel = window.getSelection();
+    const el = editorRef.current;
+    const hasSelectionInThisBlock =
+      sel &&
+      sel.rangeCount > 0 &&
+      !sel.getRangeAt(0).collapsed &&
+      el?.contains(sel.getRangeAt(0).commonAncestorContainer);
+
+    if (hasSelectionInThisBlock) {
+      wrapSelectionElement('span', { fontSize: `${clamped}px` });
+    } else {
+      onChange({ ...block, fontSize: clamped });
+    }
+  };
+
+  const handlePaste = (e) => {
+    e.preventDefault();
+    const plain = e.clipboardData?.getData('text/plain') || '';
+    if (!plain) return;
+    document.execCommand('insertText', false, plain);
+    emitChange();
   };
 
   const handleCleanPasted = () => {
-    const cleaned = humanizePastedText(block.content);
-    onChange({ ...block, content: cleaned });
+    const el = editorRef.current;
+    const currentPlain = el ? el.innerText : block.content || '';
+    const cleaned = humanizePastedText(currentPlain);
+    const nextHtml = plainTextToSafeHtml(cleaned);
+    if (el) {
+      el.innerHTML = nextHtml;
+      lastHtmlRef.current = nextHtml;
+    }
+    onChange({
+      ...block,
+      content: cleaned,
+      html: nextHtml,
+      syncToken: (block.syncToken || 0) + 1,
+    });
   };
 
-  const handleHighlightSelection = () => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    if (start === end) return;
-    const val = block.content || '';
-    const selected = val.slice(start, end);
-    const wrapped =
-      selected.startsWith('==') && selected.endsWith('==')
-        ? selected.slice(2, -2)
-        : `==${selected}==`;
-    const next = val.slice(0, start) + wrapped + val.slice(end);
-    onChange({ ...block, content: next });
+  const handleSplitAndInsertDiagram = () => {
+    const el = editorRef.current;
+    const sel = window.getSelection();
+    if (el && sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
+      const range = sel.getRangeAt(0);
+      const beforeRange = document.createRange();
+      beforeRange.selectNodeContents(el);
+      beforeRange.setEnd(range.startContainer, range.startOffset);
+
+      const afterRange = document.createRange();
+      afterRange.selectNodeContents(el);
+      afterRange.setStart(range.endContainer, range.endOffset);
+
+      const beforeDiv = document.createElement('div');
+      beforeDiv.appendChild(beforeRange.cloneContents());
+      const afterDiv = document.createElement('div');
+      afterDiv.appendChild(afterRange.cloneContents());
+
+      const beforeHtml = sanitizeRichHtml(beforeDiv.innerHTML);
+      const afterHtml = sanitizeRichHtml(afterDiv.innerHTML);
+      const beforeText = htmlToPlainText(beforeHtml);
+      const afterText = htmlToPlainText(afterHtml);
+
+      if (afterText.trim().length > 0 && beforeText.trim().length > 0) {
+        onInsertDiagramAtCursor(block.id, {
+          beforeHtml,
+          beforeText,
+          afterHtml,
+          afterText,
+        });
+        return;
+      }
+    }
+
+    onInsertDiagramAtCursor(block.id, null);
   };
 
   const microStyle = getHumanMicroStyle(block.id, humanize);
@@ -116,46 +318,103 @@ export default function TextBlock({
   return (
     <div className="note-text-block" style={microStyle}>
       <div className="block-hover-actions no-print">
+        {/* Live Formatting: Bold, Underline, Wavy Important Underline */}
         <button
           type="button"
-          className="blk-action-btn primary"
-          title="Split text at cursor & insert a hand-drawn diagram right here"
-          onClick={handleSplitAndInsertDiagram}
+          className="blk-action-btn"
+          title="Bold selected text (Ctrl+B)"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleToggleBold}
         >
-          <PenTool size={13} />
-          <span>+ Diagram Here</span>
+          <Bold size={13} />
         </button>
 
         <button
           type="button"
           className="blk-action-btn"
-          title="Insert sticky note below"
-          onClick={() => onInsertStickyAfter(block.id)}
+          title="Underline selected text (Ctrl+U)"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleToggleUnderline}
         >
-          <StickyNote size={13} />
-          <span>+ Sticky</span>
+          <Underline size={13} />
+          <span>Underline</span>
         </button>
 
         <button
           type="button"
-          className="blk-action-btn"
-          title="Wrap selected text with ==highlighter=="
-          onClick={handleHighlightSelection}
+          className="blk-action-btn imp-underline-btn"
+          title="Red wavy underline for important lines (select text first)"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleToggleWavyUnderline}
         >
-          <Highlighter size={13} />
-          <span>Highlight</span>
+          <span className="wavy-u-glyph">U~</span>
+          <span>Important</span>
         </button>
 
-        <button
-          type="button"
-          className="blk-action-btn"
-          title="Clean up messy pasted text/markdown into handwritten notes"
-          onClick={handleCleanPasted}
-        >
-          <Sparkles size={13} />
-          <span>Clean Paste</span>
-        </button>
+        {/* Live Highlight Colors */}
+        <div className="blk-highlight-group" title="Select text, then click a highlight color">
+          {EXTRA_HIGHLIGHTS.map((h) => (
+            <button
+              key={h.id}
+              type="button"
+              className="hl-swatch"
+              style={{ backgroundColor: h.rgba, borderColor: h.border }}
+              title={`Highlight ${h.name} (select text first)`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleHighlight(h.rgba)}
+            />
+          ))}
+          <button
+            type="button"
+            className="blk-icon-btn"
+            title="Remove highlight from selected text"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleClearHighlight}
+          >
+            <Eraser size={12} />
+          </button>
+        </div>
 
+        {/* Custom Text Size (Selection or Whole Block) */}
+        <div
+          className="blk-size-group"
+          title="Custom text size (applies to selected text, or whole block if nothing is selected)"
+        >
+          <button
+            type="button"
+            className="blk-mini-step"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => applyCustomSize(Number(sizeDraft) - 2)}
+          >
+            -
+          </button>
+          <input
+            type="number"
+            min={12}
+            max={56}
+            className="blk-size-input"
+            value={sizeDraft}
+            onChange={(e) => setSizeDraft(e.target.value)}
+            onBlur={() => applyCustomSize(sizeDraft)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                applyCustomSize(sizeDraft);
+              }
+            }}
+          />
+          <span className="px-unit">px</span>
+          <button
+            type="button"
+            className="blk-mini-step"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => applyCustomSize(Number(sizeDraft) + 2)}
+          >
+            +
+          </button>
+        </div>
+
+        {/* Per-Block Font */}
         <select
           className="blk-font-select"
           title="Optional handwriting style just for this block"
@@ -169,6 +428,52 @@ export default function TextBlock({
             </option>
           ))}
         </select>
+
+        <div className="blk-divider" />
+
+        <button
+          type="button"
+          className="blk-action-btn primary"
+          title="Split text at cursor & insert a hand-drawn diagram right here"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleSplitAndInsertDiagram}
+        >
+          <PenTool size={13} />
+          <span>+ Diagram</span>
+        </button>
+
+        <button
+          type="button"
+          className="blk-action-btn"
+          title="Insert Advantages / Disadvantages comparison table below"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onInsertTableAfter(block.id)}
+        >
+          <Table2 size={13} />
+          <span>+ Table</span>
+        </button>
+
+        <button
+          type="button"
+          className="blk-action-btn"
+          title="Insert sticky note below"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onInsertStickyAfter(block.id)}
+        >
+          <StickyNote size={13} />
+          <span>+ Sticky</span>
+        </button>
+
+        <button
+          type="button"
+          className="blk-action-btn"
+          title="Clean up messy pasted text/markdown into handwritten notes"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleCleanPasted}
+        >
+          <Sparkles size={13} />
+          <span>Clean</span>
+        </button>
 
         <div className="blk-action-spacer" />
 
@@ -202,34 +507,24 @@ export default function TextBlock({
         )}
       </div>
 
-      {readOnlyPreview ? (
-        <div
-          className="handwritten-preview-text"
-          style={{
-            fontFamily: effectiveFontMeta.family,
-            fontSize: `${computedSize}px`,
-            lineHeight: `${lineHeight}px`,
-            color: inkHex,
-          }}
-        >
-          {renderFormattedHandwriting(block.content)}
-        </div>
-      ) : (
-        <textarea
-          ref={textareaRef}
-          className={`handwritten-textarea ${humanize ? 'human-ink-feel' : ''}`}
-          style={{
-            fontFamily: effectiveFontMeta.family,
-            fontSize: `${computedSize}px`,
-            lineHeight: `${lineHeight}px`,
-            color: inkHex,
-          }}
-          placeholder="Paste your text or start writing here... (Tip: click '+ Diagram Here' anytime to sketch a diagram right after your cursor)"
-          value={block.content || ''}
-          onChange={(e) => onChange({ ...block, content: e.target.value })}
-          rows={2}
-        />
-      )}
+      <div
+        ref={editorRef}
+        contentEditable
+        suppressContentEditableWarning
+        className={`handwritten-rich-editor ${humanize ? 'human-ink-feel' : ''}`}
+        style={{
+          fontFamily: effectiveFontMeta.family,
+          fontSize: `${computedSize}px`,
+          lineHeight: `${lineHeight}px`,
+          color: inkHex,
+        }}
+        data-placeholder="Paste your text or start writing here... Select any words to Underline or Highlight!"
+        onInput={emitChange}
+        onPaste={handlePaste}
+        onMouseUp={saveSelection}
+        onKeyUp={saveSelection}
+        onBlur={saveSelection}
+      />
     </div>
   );
 }
