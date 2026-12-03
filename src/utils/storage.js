@@ -95,15 +95,16 @@ export async function loadWorkspace() {
       getAllFromStore(STORES.SUBJECTS),
       getAllFromStore(STORES.NOTES),
     ]);
-    return { subjects, notes, backend: 'indexeddb' };
+    const clean = sanitizeWorkspaceBackup({ subjects, notes });
+    return { ...clean, backend: 'indexeddb' };
   } catch {
     try {
       const raw = localStorage.getItem(LS_FALLBACK_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const clean = sanitizeWorkspaceBackup(parsed);
         return {
-          subjects: parsed.subjects || [],
-          notes: parsed.notes || [],
+          ...clean,
           backend: 'localstorage',
         };
       }
@@ -180,6 +181,7 @@ export async function verifyFolderPermission(handle, requestIfNeeded = false) {
 function sanitizeFileName(name) {
   const cleaned = (name || 'Untitled')
     .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+    .replace(/^\.+/, '')
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned.slice(0, 60) || 'Untitled';

@@ -1603,12 +1603,24 @@ textarea {
     display: block !important;
   }
 
+  .notebook-sheet,
+  .notebook-sheet * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   .notebook-sheet {
     box-shadow: none !important;
     max-width: 100% !important;
     min-height: auto !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+  }
+
+  body.print-single-page .notebook-sheet {
+    width: 850px !important;
+    max-width: 850px !important;
+    margin: 0 auto !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   .note-diagram-card,
@@ -2644,4 +2656,52 @@ textarea {
     background: transparent;
     padding: 4px 0;
   }
+}
+
+
+/* PDF Dropdown Menu */
+.pdf-menu-wrap {
+  position: relative;
+}
+
+.pdf-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 260px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+  padding: 6px;
+  z-index: 120;
+}
+
+.pdf-option {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 8px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pdf-option:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.pdf-opt-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.pdf-opt-sub {
+  font-size: 11px;
+  color: #64748b;
 }

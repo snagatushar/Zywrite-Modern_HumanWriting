@@ -63,6 +63,7 @@ export default function App() {
   const saveTimerRef = useRef(null);
   const folderSyncTimerRef = useRef(null);
   const blockActionsRef = useRef({});
+  const sheetRef = useRef(null);
   const [focusedBlockId, setFocusedBlockId] = useState(null);
 
   const registerBlockActions = useCallback((blockId, actionsObj) => {
@@ -651,6 +652,37 @@ export default function App() {
     }
   };
 
+  const handlePrintPdf = (mode = 'paginated') => {
+    document.getElementById('zywrite-print-page-style')?.remove();
+    document.body.classList.remove('print-single-page');
+
+    const styleEl = document.createElement('style');
+    styleEl.id = 'zywrite-print-page-style';
+
+    if (mode === 'single') {
+      const sheetEl = sheetRef.current;
+      const widthPx = Math.max(850, sheetEl?.scrollWidth || 850) + 32;
+      const heightPx = Math.max(600, sheetEl?.scrollHeight || 1100) + 64;
+      document.body.classList.add('print-single-page');
+      styleEl.textContent = `@page { size: ${widthPx}px ${heightPx}px; margin: 12px; }`;
+    } else {
+      styleEl.textContent = `@page { size: A4 portrait; margin: 10mm; }`;
+    }
+
+    document.head.appendChild(styleEl);
+
+    const cleanup = () => {
+      document.body.classList.remove('print-single-page');
+      document.getElementById('zywrite-print-page-style')?.remove();
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+
+    requestAnimationFrame(() => {
+      window.print();
+    });
+  };
+
   if (!loaded) {
     return (
       <div className="loading-screen">
@@ -729,7 +761,7 @@ export default function App() {
               onAddImageBlock={() => handleAppendBlock('image')}
               onAddTableBlock={() => handleAppendBlock('table')}
               onAddStickyBlock={() => handleAppendBlock('sticky')}
-              onPrintPdf={() => window.print()}
+              onPrintPdf={handlePrintPdf}
               onOpenStorageModal={() => setStorageModalOpen(true)}
               onOpenShortcuts={() => setShortcutsModalOpen(true)}
               onOpenAbout={() => setActiveView('about')}
@@ -763,7 +795,7 @@ export default function App() {
               </button>
             </div>
           ) : (
-            <article className={`notebook-sheet paper-${noteStyle.paperId}`}>
+            <article ref={sheetRef} className={`notebook-sheet paper-${noteStyle.paperId}`}>
               {/* Subject & Date Header on Paper */}
               <div className="sheet-meta-bar">
                 <div className="sheet-subject-pill" style={{ borderColor: activeSubject?.color }}>

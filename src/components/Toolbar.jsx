@@ -37,7 +37,9 @@ export default function Toolbar({
   onInstallPwa,
 }) {
   const [fontMenuOpen, setFontMenuOpen] = useState(false);
+  const [pdfMenuOpen, setPdfMenuOpen] = useState(false);
   const fontMenuRef = useRef(null);
+  const pdfMenuRef = useRef(null);
 
   const activeFont =
     HANDWRITING_FONTS.find((f) => f.id === noteStyle.fontId) || HANDWRITING_FONTS[0];
@@ -46,6 +48,9 @@ export default function Toolbar({
     const handleOutside = (e) => {
       if (fontMenuRef.current && !fontMenuRef.current.contains(e.target)) {
         setFontMenuOpen(false);
+      }
+      if (pdfMenuRef.current && !pdfMenuRef.current.contains(e.target)) {
+        setPdfMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -202,10 +207,50 @@ export default function Toolbar({
           <span>Paste Text</span>
         </button>
 
-        <button type="button" className="tool-pill" onClick={onPrintPdf} title="Print or Save as PDF">
-          <Printer size={14} />
-          <span>PDF</span>
-        </button>
+        <div className="pdf-menu-wrap" ref={pdfMenuRef}>
+          <button
+            type="button"
+            className="tool-pill"
+            onClick={() => setPdfMenuOpen((o) => !o)}
+            title="Export PDF (Page by Page or Full in 1 Page)"
+          >
+            <Printer size={14} />
+            <span>PDF</span>
+            <ChevronDown size={13} />
+          </button>
+
+          {pdfMenuOpen && (
+            <div className="pdf-dropdown">
+              <div className="fp-dropdown-head">Export as PDF</div>
+              <button
+                type="button"
+                className="pdf-option"
+                onClick={() => {
+                  setPdfMenuOpen(false);
+                  onPrintPdf('paginated');
+                }}
+              >
+                <span className="pdf-opt-title">Page by Page (A4 Multi-Page)</span>
+                <span className="pdf-opt-sub">
+                  Standard A4 pages with clean block breaks
+                </span>
+              </button>
+              <button
+                type="button"
+                className="pdf-option"
+                onClick={() => {
+                  setPdfMenuOpen(false);
+                  onPrintPdf('single');
+                }}
+              >
+                <span className="pdf-opt-title">Full in 1 Page (No Breaks)</span>
+                <span className="pdf-opt-sub">
+                  Entire note on one continuous PDF page
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
 
         {installPromptEvent && (
           <button
