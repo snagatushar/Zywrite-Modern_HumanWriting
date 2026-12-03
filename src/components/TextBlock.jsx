@@ -1,28 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  PenTool,
-  Sparkles,
-  StickyNote,
-  Table2,
-  ChevronUp,
-  ChevronDown,
-  Trash2,
-  Underline,
-  Bold,
-  Eraser,
-} from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { ChevronUp, ChevronDown, Trash2 } from 'lucide-react';
 import { humanizePastedText, getHumanMicroStyle } from '../utils/humanizer';
-import { HANDWRITING_FONTS, HIGHLIGHT_COLORS } from '../constants/styles';
+import { HANDWRITING_FONTS } from '../constants/styles';
 import {
   sanitizeRichHtml,
   plainTextToSafeHtml,
   htmlToPlainText,
 } from '../utils/sanitizeHtml';
-
-const EXTRA_HIGHLIGHTS = [
-  ...HIGHLIGHT_COLORS,
-  { id: 'orange', name: 'Peach', rgba: 'rgba(253, 186, 116, 0.6)', border: '#f97316' },
-];
 
 export default function TextBlock({
   block,
@@ -30,6 +14,9 @@ export default function TextBlock({
   inkHex,
   fontSize,
   humanize,
+  isFocused,
+  onFocusBlock,
+  registerActions,
   onChange,
   onInsertDiagramAtCursor,
   onInsertStickyAfter,
@@ -54,12 +41,6 @@ export default function TextBlock({
     effectiveFontMeta?.lineHeight || 32,
     Math.ceil(computedSize * 1.28)
   );
-
-  const [sizeDraft, setSizeDraft] = useState(String(activeBlockBaseSize));
-
-  useEffect(() => {
-    setSizeDraft(String(activeBlockBaseSize));
-  }, [activeBlockBaseSize]);
 
   // Initialize or externally sync innerHTML without disrupting active typing cursor
   useEffect(() => {
@@ -121,11 +102,6 @@ export default function TextBlock({
     return null;
   };
 
-  const hasNonEmptySelection = () => {
-    const range = restoreSelection();
-    return range && !range.collapsed && range.toString().length > 0;
-  };
-
   const wrapSelectionElement = (tagName, styles = {}, className = '') => {
     const range = restoreSelection();
     if (!range || range.collapsed) return false;
@@ -137,7 +113,6 @@ export default function TextBlock({
     });
 
     const fragment = range.extractContents();
-    // Flatten redundant same-tag wrappers inside the selection
     if (tagName === 'mark') {
       fragment.querySelectorAll('mark').forEach((m) => {
         while (m.firstChild) m.parentNode.insertBefore(m.firstChild, m);
@@ -163,20 +138,18 @@ export default function TextBlock({
     return true;
   };
 
-  const handleToggleUnderline = () => {
+  const toggleUnderline = () => {
     const range = restoreSelection();
-    if (!range) return;
-    if (range.collapsed) return;
+    if (!range || range.collapsed) return;
     document.execCommand('underline', false, null);
     saveSelection();
     emitChange();
   };
 
-  const handleToggleWavyUnderline = () => {
+  const toggleWavyUnderline = () => {
     const range = restoreSelection();
     if (!range || range.collapsed) return;
 
-    // If selection is already inside .hand-u-wavy, unwrap it
     let node = range.commonAncestorContainer;
     if (node.nodeType === Node.TEXT_NODE) node = node.parentNode;
     const existingWavy = node?.closest?.('.hand-u-wavy');
@@ -193,7 +166,7 @@ export default function TextBlock({
     wrapSelectionElement('u', {}, 'hand-u-wavy');
   };
 
-  const handleToggleBold = () => {
+  const toggleBold = () => {
     const range = restoreSelection();
     if (!range || range.collapsed) return;
     document.execCommand('bold', false, null);
@@ -201,12 +174,13 @@ export default function TextBlock({
     emitChange();
   };
 
-  const handleHighlight = (rgba) => {
-    if (!hasNonEmptySelection()) return;
+  const applyHighlight = (rgba) => {
+    const range = restoreSelection();
+    if (!range || range.collapsed || range.toString().length === 0) return;
     wrapSelectionElement('mark', { backgroundColor: rgba });
   };
 
-  const handleClearHighlight = () => {
+  const clearHighlight = () => {
     const range = restoreSelection();
     if (!range || range.collapsed) return;
 
@@ -234,32 +208,26 @@ export default function TextBlock({
 
   const applyCustomSize = (pxValue) => {
     const clamped = Math.min(56, Math.max(12, Math.round(Number(pxValue) || 22)));
-    setSizeDraft(String(clamped));
-
     const sel = window.getSelection();
     const el = editorRef.current;
-    const hasSelectionInThisBlock =
+    const hasLiveSel =
       sel &&
       sel.rangeCount > 0 &&
       !sel.getRangeAt(0).collapsed &&
       el?.contains(sel.getRangeAt(0).commonAncestorContainer);
+    const hasSavedSel =
+      savedRangeRef.current &&
+      !savedRangeRef.current.collapsed &&
+      el?.contains(savedRangeRef.current.commonAncestorContainer);
 
-    if (hasSelectionInThisBlock) {
+    if (hasLiveSel || hasSavedSel) {
       wrapSelectionElement('span', { fontSize: `${clamped}px` });
     } else {
       onChange({ ...block, fontSize: clamped });
     }
   };
 
-  const handlePaste = (e) => {
-    e.preventDefault();
-    const plain = e.clipboardData?.getData('text/plain') || '';
-    if (!plain) return;
-    document.execCommand('insertText', false, plain);
-    emitChange();
-  };
-
-  const handleCleanPasted = () => {
+  const cleanPasted = () => {
     const el = editorRef.current;
     const currentPlain = el ? el.innerText : block.content || '';
     const cleaned = humanizePastedText(currentPlain);
@@ -276,11 +244,17 @@ export default function TextBlock({
     });
   };
 
-  const handleSplitAndInsertDiagram = () => {
+  const splitAndInsertDiagram = () => {
     const el = editorRef.current;
     const sel = window.getSelection();
+    let range = null;
     if (el && sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
-      const range = sel.getRangeAt(0);
+      range = sel.getRangeAt(0);
+    } else if (el && savedRangeRef.current && el.contains(savedRangeRef.current.anchorNode || savedRangeRef.current.startContainer)) {
+      range = savedRangeRef.current;
+    }
+
+    if (el && range) {
       const beforeRange = document.createRange();
       beforeRange.selectNodeContents(el);
       beforeRange.setEnd(range.startContainer, range.startOffset);
@@ -313,170 +287,48 @@ export default function TextBlock({
     onInsertDiagramAtCursor(block.id, null);
   };
 
+  // Expose live actions to the Left FormatDock
+  useEffect(() => {
+    registerActions(block.id, {
+      toggleBold,
+      toggleUnderline,
+      toggleWavyUnderline,
+      applyHighlight,
+      clearHighlight,
+      applyCustomSize,
+      setBlockFont: (fontId) => onChange({ ...block, fontId }),
+      splitAndInsertDiagram,
+      insertTableAfter: () => onInsertTableAfter(block.id),
+      insertStickyAfter: () => onInsertStickyAfter(block.id),
+      cleanPasted,
+    });
+    return () => registerActions(block.id, null);
+  });
+
+  const handlePaste = (e) => {
+    e.preventDefault();
+    const plain = e.clipboardData?.getData('text/plain') || '';
+    if (!plain) return;
+    document.execCommand('insertText', false, plain);
+    emitChange();
+  };
+
+  const handleEditorKeyDown = (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      applyHighlight('rgba(253, 224, 71, 0.55)');
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'u') {
+      e.preventDefault();
+      toggleWavyUnderline();
+    }
+  };
+
   const microStyle = getHumanMicroStyle(block.id, humanize);
 
   return (
-    <div className="note-text-block" style={microStyle}>
-      <div className="block-hover-actions no-print">
-        {/* Live Formatting: Bold, Underline, Wavy Important Underline */}
-        <button
-          type="button"
-          className="blk-action-btn"
-          title="Bold selected text (Ctrl+B)"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={handleToggleBold}
-        >
-          <Bold size={13} />
-        </button>
-
-        <button
-          type="button"
-          className="blk-action-btn"
-          title="Underline selected text (Ctrl+U)"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={handleToggleUnderline}
-        >
-          <Underline size={13} />
-          <span>Underline</span>
-        </button>
-
-        <button
-          type="button"
-          className="blk-action-btn imp-underline-btn"
-          title="Red wavy underline for important lines (select text first)"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={handleToggleWavyUnderline}
-        >
-          <span className="wavy-u-glyph">U~</span>
-          <span>Important</span>
-        </button>
-
-        {/* Live Highlight Colors */}
-        <div className="blk-highlight-group" title="Select text, then click a highlight color">
-          {EXTRA_HIGHLIGHTS.map((h) => (
-            <button
-              key={h.id}
-              type="button"
-              className="hl-swatch"
-              style={{ backgroundColor: h.rgba, borderColor: h.border }}
-              title={`Highlight ${h.name} (select text first)`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => handleHighlight(h.rgba)}
-            />
-          ))}
-          <button
-            type="button"
-            className="blk-icon-btn"
-            title="Remove highlight from selected text"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={handleClearHighlight}
-          >
-            <Eraser size={12} />
-          </button>
-        </div>
-
-        {/* Custom Text Size (Selection or Whole Block) */}
-        <div
-          className="blk-size-group"
-          title="Custom text size (applies to selected text, or whole block if nothing is selected)"
-        >
-          <button
-            type="button"
-            className="blk-mini-step"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => applyCustomSize(Number(sizeDraft) - 2)}
-          >
-            -
-          </button>
-          <input
-            type="number"
-            min={12}
-            max={56}
-            className="blk-size-input"
-            value={sizeDraft}
-            onChange={(e) => setSizeDraft(e.target.value)}
-            onBlur={() => applyCustomSize(sizeDraft)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                applyCustomSize(sizeDraft);
-              }
-            }}
-          />
-          <span className="px-unit">px</span>
-          <button
-            type="button"
-            className="blk-mini-step"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => applyCustomSize(Number(sizeDraft) + 2)}
-          >
-            +
-          </button>
-        </div>
-
-        {/* Per-Block Font */}
-        <select
-          className="blk-font-select"
-          title="Optional handwriting style just for this block"
-          value={block.fontId || ''}
-          onChange={(e) => onChange({ ...block, fontId: e.target.value || null })}
-        >
-          <option value="">Note Font</option>
-          {HANDWRITING_FONTS.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name.split(' (')[0]}
-            </option>
-          ))}
-        </select>
-
-        <div className="blk-divider" />
-
-        <button
-          type="button"
-          className="blk-action-btn primary"
-          title="Split text at cursor & insert a hand-drawn diagram right here"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={handleSplitAndInsertDiagram}
-        >
-          <PenTool size={13} />
-          <span>+ Diagram</span>
-        </button>
-
-        <button
-          type="button"
-          className="blk-action-btn"
-          title="Insert Advantages / Disadvantages comparison table below"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onInsertTableAfter(block.id)}
-        >
-          <Table2 size={13} />
-          <span>+ Table</span>
-        </button>
-
-        <button
-          type="button"
-          className="blk-action-btn"
-          title="Insert sticky note below"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onInsertStickyAfter(block.id)}
-        >
-          <StickyNote size={13} />
-          <span>+ Sticky</span>
-        </button>
-
-        <button
-          type="button"
-          className="blk-action-btn"
-          title="Clean up messy pasted text/markdown into handwritten notes"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={handleCleanPasted}
-        >
-          <Sparkles size={13} />
-          <span>Clean</span>
-        </button>
-
-        <div className="blk-action-spacer" />
-
+    <div className={`note-text-block ${isFocused ? 'active-text-block' : ''}`}>
+      <div className="block-mini-reorder no-print">
         <button
           type="button"
           className="blk-icon-btn"
@@ -484,7 +336,7 @@ export default function TextBlock({
           title="Move section up"
           onClick={onMoveUp}
         >
-          <ChevronUp size={14} />
+          <ChevronUp size={13} />
         </button>
         <button
           type="button"
@@ -493,7 +345,7 @@ export default function TextBlock({
           title="Move section down"
           onClick={onMoveDown}
         >
-          <ChevronDown size={14} />
+          <ChevronDown size={13} />
         </button>
         {canDelete && (
           <button
@@ -502,7 +354,7 @@ export default function TextBlock({
             title="Delete this text section"
             onClick={onDelete}
           >
-            <Trash2 size={14} />
+            <Trash2 size={13} />
           </button>
         )}
       </div>
@@ -517,9 +369,13 @@ export default function TextBlock({
           fontSize: `${computedSize}px`,
           lineHeight: `${lineHeight}px`,
           color: inkHex,
+          ...microStyle,
         }}
-        data-placeholder="Paste your text or start writing here... Select any words to Underline or Highlight!"
+        data-placeholder="Paste your text or start writing here... Use the left panel to Underline, Highlight, or Resize!"
+        onFocus={() => onFocusBlock(block.id)}
+        onMouseDown={() => onFocusBlock(block.id)}
         onInput={emitChange}
+        onKeyDown={handleEditorKeyDown}
         onPaste={handlePaste}
         onMouseUp={saveSelection}
         onKeyUp={saveSelection}

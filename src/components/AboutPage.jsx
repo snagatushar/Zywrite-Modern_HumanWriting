@@ -14,7 +14,9 @@ import {
   FileDown,
   Sparkles,
   Layers,
+  Keyboard,
 } from 'lucide-react';
+import { SHORTCUT_GROUPS } from './ShortcutsModal';
 
 const KEY_FEATURES = [
   { icon: BookOpen, text: 'Subject-wise notebook organization' },
@@ -176,6 +178,36 @@ export default function AboutPage({ onBack, onOpenSidebar }) {
             </div>
           </section>
         </div>
+
+        {/* Keyboard Shortcuts Reference */}
+        <section className="about-card">
+          <div className="card-title-icon">
+            <Keyboard size={19} className="accent-icon" />
+            <h3>Keyboard Shortcuts</h3>
+          </div>
+          <div className="shortcuts-grid">
+            {SHORTCUT_GROUPS.map((group) => (
+              <div key={group.title} className="shortcut-group-card">
+                <h4>{group.title}</h4>
+                <div className="shortcut-list">
+                  {group.items.map((item) => (
+                    <div key={item.action} className="shortcut-row">
+                      <span className="shortcut-desc">{item.action}</span>
+                      <span className="shortcut-keys">
+                        {item.keys.map((k, idx) => (
+                          <React.Fragment key={k}>
+                            <kbd className="kbd-key">{k}</kbd>
+                            {idx < item.keys.length - 1 && <span className="kbd-plus">+</span>}
+                          </React.Fragment>
+                        ))}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
 
         {/* Built for Learning */}
         <section className="about-footer-banner">

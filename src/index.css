@@ -891,17 +891,21 @@ textarea {
 }
 
 .block-hover-actions {
+  position: sticky;
+  top: 8px;
+  z-index: 15;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
-  margin-bottom: 4px;
-  padding: 3px 6px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid #e2e8f0;
+  margin-bottom: 6px;
+  padding: 4px 7px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
+  border: 1px solid #cbd5e1;
   border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
-  opacity: 0.35;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.09);
+  opacity: 0.72;
   transition: opacity 0.15s;
 }
 
@@ -1022,11 +1026,17 @@ textarea {
 }
 
 .diagram-toolbar {
+  position: sticky;
+  top: 8px;
+  z-index: 14;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
+  border-radius: 6px 6px 0 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
-  padding-bottom: 8px;
+  padding: 4px 2px 8px;
   margin-bottom: 6px;
   border-bottom: 1px solid #e2e8f0;
 }
@@ -2054,12 +2064,18 @@ textarea {
 }
 
 .table-toolbar {
+  position: sticky;
+  top: 8px;
+  z-index: 14;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
+  border-radius: 6px 6px 0 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px;
-  padding-bottom: 8px;
+  padding: 4px 2px 8px;
   margin-bottom: 8px;
   border-bottom: 1px solid #e2e8f0;
 }
@@ -2188,5 +2204,305 @@ textarea {
     background: transparent;
     box-shadow: none;
     padding: 4px 0;
+  }
+}
+
+
+/* Keyboard Shortcuts Modal & Section */
+.shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 12px;
+}
+
+.shortcut-group-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.shortcut-group-card h4 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #1e3a8a;
+}
+
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.shortcut-desc {
+  color: #334155;
+}
+
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.kbd-key {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #0f172a;
+  font-family: 'Inter', monospace;
+}
+
+.kbd-plus {
+  font-size: 11px;
+  color: #64748b;
+}
+
+
+/* Discreet Block Reorder Corner Control (keeps paper clean) */
+.note-text-block {
+  position: relative;
+}
+
+.block-mini-reorder {
+  position: absolute;
+  top: 2px;
+  right: -34px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.note-text-block:hover .block-mini-reorder,
+.note-text-block:focus-within .block-mini-reorder {
+  opacity: 1;
+}
+
+@media (max-width: 960px) {
+  .block-mini-reorder {
+    position: static;
+    flex-direction: row;
+    justify-content: flex-end;
+    margin-bottom: 2px;
+    opacity: 0.7;
+  }
+}
+
+/* Left Floating Formatting Dock */
+@media (min-width: 1120px) {
+  .workspace-scroll.has-format-dock {
+    padding-left: 206px;
+    padding-right: 28px;
+  }
+}
+
+.format-dock {
+  position: fixed;
+  left: 16px;
+  top: 110px;
+  width: 174px;
+  max-height: calc(100vh - 128px);
+  overflow-y: auto;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border: 1px solid #dcd6ca;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 18;
+}
+
+.dock-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed #e2e8f0;
+}
+
+.dock-section:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.dock-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b;
+}
+
+.dock-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dock-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 5px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+}
+
+.dock-btn:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.dock-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dock-highlight-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.dock-icon-btn {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 3px 5px;
+  color: #475569;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dock-icon-btn:hover:not(:disabled) {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.dock-size-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 2px 5px;
+}
+
+.dock-font-select {
+  width: 100%;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 5px 6px;
+  font-size: 11.5px;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.dock-insert-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dock-action-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dock-action-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.dock-action-btn.primary {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+/* On narrower viewports (< 1120px), dock turns into a sleek compact bottom bar */
+@media (max-width: 1119px) {
+  .workspace-scroll.has-format-dock {
+    padding-bottom: 110px;
+  }
+
+  .format-dock {
+    left: 12px;
+    right: 12px;
+    top: auto;
+    bottom: 10px;
+    width: auto;
+    max-height: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .dock-section {
+    border-bottom: none;
+    padding-bottom: 0;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dock-label {
+    display: none;
+  }
+
+  .dock-insert-col {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .dock-action-btn {
+    width: auto;
+  }
+
+  .dock-font-select {
+    width: auto;
   }
 }

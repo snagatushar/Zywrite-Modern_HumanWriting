@@ -12,6 +12,7 @@ import {
   Sparkles,
   Laptop,
   Info,
+  Keyboard,
 } from 'lucide-react';
 import { HANDWRITING_FONTS, INK_COLORS, PAPER_STYLES } from '../constants/styles';
 
@@ -25,6 +26,7 @@ export default function Toolbar({
   onAddStickyBlock,
   onPrintPdf,
   onOpenStorageModal,
+  onOpenShortcuts,
   onOpenAbout,
   sidebarOpen,
   onToggleSidebar,
@@ -223,6 +225,16 @@ export default function Toolbar({
         >
           <HardDrive size={14} />
           <span>{folderName ? 'PC Synced' : 'PC Storage'}</span>
+        </button>
+
+        <button
+          type="button"
+          className="tool-pill"
+          onClick={onOpenShortcuts}
+          title="View all keyboard shortcuts (Ctrl+/)"
+        >
+          <Keyboard size={14} />
+          <span>Shortcuts</span>
         </button>
 
         <button

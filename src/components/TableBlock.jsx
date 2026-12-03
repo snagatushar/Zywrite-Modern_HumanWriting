@@ -82,7 +82,7 @@ export default function TableBlock({
   };
 
   return (
-    <div className="note-table-card" style={microStyle}>
+    <div className="note-table-card">
       <div className="table-toolbar no-print">
         <div className="table-preset-row">
           <span className="tbl-label">Quick Template:</span>
@@ -152,7 +152,7 @@ export default function TableBlock({
         onChange={(e) => onChange({ ...block, title: e.target.value })}
       />
 
-      <div className="hand-table-scroll">
+      <div className="hand-table-scroll" style={microStyle}>
         <table className="hand-table">
           <thead>
             <tr>

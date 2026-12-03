@@ -1,13 +1,15 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { PenTool, Type, StickyNote, Table2, Plus } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Toolbar from './components/Toolbar';
+import FormatDock from './components/FormatDock';
 import TextBlock from './components/TextBlock';
 import DiagramBlock from './components/DiagramBlock';
 import StickyBlock from './components/StickyBlock';
 import TableBlock from './components/TableBlock';
 import PasteWizardModal from './components/PasteWizardModal';
 import StorageModal from './components/StorageModal';
+import ShortcutsModal from './components/ShortcutsModal';
 import AboutPage from './components/AboutPage';
 import {
   DEFAULT_NOTE_STYLE,
@@ -45,6 +47,7 @@ export default function App() {
   const [activeView, setActiveView] = useState('editor'); // 'editor' | 'about'
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [storageModalOpen, setStorageModalOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // PC Folder Sync state
@@ -58,16 +61,70 @@ export default function App() {
 
   const saveTimerRef = useRef(null);
   const folderSyncTimerRef = useRef(null);
+  const blockActionsRef = useRef({});
+  const [focusedBlockId, setFocusedBlockId] = useState(null);
 
-  // Close sidebar on Escape key
+  const registerBlockActions = useCallback((blockId, actionsObj) => {
+    if (actionsObj) {
+      blockActionsRef.current[blockId] = actionsObj;
+    } else {
+      delete blockActionsRef.current[blockId];
+    }
+  }, []);
+
+  // Global Keyboard Shortcuts
   useEffect(() => {
-    if (!sidebarOpen) return;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setSidebarOpen(false);
+      if (e.key === 'Escape') {
+        if (shortcutsModalOpen) setShortcutsModalOpen(false);
+        else if (pasteModalOpen) setPasteModalOpen(false);
+        else if (storageModalOpen) setStorageModalOpen(false);
+        else if (sidebarOpen) setSidebarOpen(false);
+        return;
+      }
+
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key === '/') {
+        e.preventDefault();
+        setShortcutsModalOpen((v) => !v);
+        return;
+      }
+
+      const target = e.target;
+      const isEditing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+
+      if (!isEditing && e.key === '?') {
+        e.preventDefault();
+        setShortcutsModalOpen((v) => !v);
+        return;
+      }
+
+      if (e.altKey && !mod) {
+        const k = e.key.toLowerCase();
+        if (k === 's') {
+          e.preventDefault();
+          setSidebarOpen((v) => !v);
+        } else if (k === 'n') {
+          e.preventDefault();
+          setActiveView('editor');
+          handleCreateNote();
+        } else if (k === 'd' && activeView === 'editor') {
+          e.preventDefault();
+          handleAppendBlock('diagram');
+        } else if (k === 't' && activeView === 'editor') {
+          e.preventDefault();
+          handleAppendBlock('table');
+        }
+      }
     };
+
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sidebarOpen]);
+  });
 
   // Load workspace & saved folder handle on startup
   useEffect(() => {
@@ -168,6 +225,30 @@ export default function App() {
     HANDWRITING_FONTS.find((f) => f.id === noteStyle.fontId) || HANDWRITING_FONTS[0];
   const inkMeta =
     INK_COLORS.find((c) => c.id === noteStyle.inkId) || INK_COLORS[0];
+
+  const textBlocks = (activeNote?.blocks || []).filter((b) => b.type === 'text');
+  const effectiveTextBlock =
+    textBlocks.find((b) => b.id === focusedBlockId) || textBlocks[0] || null;
+
+  const dockActions = useMemo(() => {
+    if (!effectiveTextBlock) return null;
+    const targetId = effectiveTextBlock.id;
+    const invoke = (fnName, ...args) =>
+      blockActionsRef.current[targetId]?.[fnName]?.(...args);
+    return {
+      toggleBold: () => invoke('toggleBold'),
+      toggleUnderline: () => invoke('toggleUnderline'),
+      toggleWavyUnderline: () => invoke('toggleWavyUnderline'),
+      applyHighlight: (rgba) => invoke('applyHighlight', rgba),
+      clearHighlight: () => invoke('clearHighlight'),
+      applyCustomSize: (px) => invoke('applyCustomSize', px),
+      setBlockFont: (fontId) => invoke('setBlockFont', fontId),
+      splitAndInsertDiagram: () => invoke('splitAndInsertDiagram'),
+      insertTableAfter: () => invoke('insertTableAfter'),
+      insertStickyAfter: () => invoke('insertStickyAfter'),
+      cleanPasted: () => invoke('cleanPasted'),
+    };
+  }, [effectiveTextBlock]);
 
   const updateActiveNote = useCallback(
     (updater) => {
@@ -622,6 +703,7 @@ export default function App() {
               onAddStickyBlock={() => handleAppendBlock('sticky')}
               onPrintPdf={() => window.print()}
               onOpenStorageModal={() => setStorageModalOpen(true)}
+              onOpenShortcuts={() => setShortcutsModalOpen(true)}
               onOpenAbout={() => setActiveView('about')}
               sidebarOpen={sidebarOpen}
               onToggleSidebar={() => setSidebarOpen((v) => !v)}
@@ -630,7 +712,14 @@ export default function App() {
               onInstallPwa={handleInstallPwa}
             />
 
-            <main className="workspace-scroll">
+            <main className="workspace-scroll has-format-dock">
+              {activeNote && (
+                <FormatDock
+                  activeBlock={effectiveTextBlock}
+                  noteFontSize={noteStyle.fontSize}
+                  actions={dockActions}
+                />
+              )}
           {!activeNote ? (
             <div className="empty-workspace-card">
               <h2>
@@ -755,6 +844,9 @@ export default function App() {
                       inkHex={inkMeta.hex}
                       fontSize={noteStyle.fontSize}
                       humanize={noteStyle.humanize}
+                      isFocused={effectiveTextBlock?.id === block.id}
+                      onFocusBlock={setFocusedBlockId}
+                      registerActions={registerBlockActions}
                       onChange={handleUpdateBlock}
                       onInsertDiagramAtCursor={handleInsertDiagramAtCursor}
                       onInsertStickyAfter={handleInsertStickyAfter}
@@ -833,6 +925,11 @@ export default function App() {
         onImportJsonFile={handleImportJsonFile}
         installPromptEvent={installPromptEvent}
         onInstallPwa={handleInstallPwa}
+      />
+
+      <ShortcutsModal
+        isOpen={shortcutsModalOpen}
+        onClose={() => setShortcutsModalOpen(false)}
       />
     </div>
   );
