@@ -9,13 +9,14 @@ export const SHORTCUT_GROUPS = [
       { keys: ['Ctrl', 'U'], action: 'Underline selected text' },
       { keys: ['Ctrl', 'Shift', 'U'], action: 'Red wavy "Important" underline' },
       { keys: ['Ctrl', 'Shift', 'H'], action: 'Highlight selected text (Yellow)' },
-      { keys: ['Ctrl', 'V'], action: 'Paste as clean handwritten text' },
+      { keys: ['Ctrl', 'V'], action: 'Paste clean text or screenshot image' },
     ],
   },
   {
     title: 'Insert & Blocks',
     items: [
       { keys: ['Alt', 'D'], action: 'Add Hand-Drawn Diagram block' },
+      { keys: ['Alt', 'I'], action: 'Add Image block' },
       { keys: ['Alt', 'T'], action: 'Add Advantages / Difference Table' },
       { keys: ['Alt', 'N'], action: 'Create New Note in active subject' },
     ],

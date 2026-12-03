@@ -793,16 +793,33 @@ textarea {
 
 /* Paper Background Styles */
 .paper-ruled {
-  background-image:
-    linear-gradient(90deg, transparent 58px, #fca5a5 58px, #fca5a5 60px, transparent 60px),
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0px,
-      transparent 31px,
-      #dbeafe 31px,
-      #dbeafe 32px
-    );
-  background-position: 0 0, 0 10px;
+  background-image: linear-gradient(
+    90deg,
+    transparent 58px,
+    #fca5a5 58px,
+    #fca5a5 60px,
+    transparent 60px
+  );
+}
+
+.paper-ruled .ruled-lines-wrapper {
+  margin-left: -76px;
+  margin-right: -44px;
+  padding-left: 76px;
+  padding-right: 44px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent calc(var(--rule-h, 32px) - 1.5px),
+    #bfdbfe calc(var(--rule-h, 32px) - 1.5px),
+    #bfdbfe var(--rule-h, 32px)
+  );
+  background-size: 100% var(--rule-h, 32px);
+  background-position: 0 -2px;
+}
+
+.paper-ruled .handwritten-rich-editor {
+  min-height: calc(var(--rule-h, 32px) * 4);
 }
 
 .paper-grid {
@@ -1550,15 +1567,20 @@ textarea {
   }
 
   .paper-ruled {
-    background-image:
-      linear-gradient(90deg, transparent 24px, #fca5a5 24px, #fca5a5 26px, transparent 26px),
-      repeating-linear-gradient(
-        to bottom,
-        transparent 0px,
-        transparent 31px,
-        #dbeafe 31px,
-        #dbeafe 32px
-      );
+    background-image: linear-gradient(
+      90deg,
+      transparent 24px,
+      #fca5a5 24px,
+      #fca5a5 26px,
+      transparent 26px
+    );
+  }
+
+  .paper-ruled .ruled-lines-wrapper {
+    margin-left: -36px;
+    margin-right: -20px;
+    padding-left: 36px;
+    padding-right: 20px;
   }
 }
 
@@ -2504,5 +2526,122 @@ textarea {
 
   .dock-font-select {
     width: auto;
+  }
+}
+
+
+/* Image Attachment Block */
+.note-image-card {
+  background: rgba(255, 255, 255, 0.84);
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 10px;
+  padding: 8px 10px 10px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.note-image-card.drag-over {
+  border-color: #2563eb;
+  background: rgba(239, 246, 255, 0.9);
+}
+
+.image-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.image-drop-placeholder {
+  border: 1.5px dashed #93c5fd;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 28px 16px;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.image-drop-placeholder:hover {
+  background: #eff6ff;
+}
+
+.drop-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.drop-sub {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.image-stage {
+  display: flex;
+  padding: 8px 4px 4px;
+}
+
+.image-stage.align-left {
+  justify-content: flex-start;
+}
+
+.image-stage.align-center {
+  justify-content: center;
+}
+
+.image-stage.align-right {
+  justify-content: flex-end;
+}
+
+.image-frame {
+  position: relative;
+  background: #fff;
+  padding: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+}
+
+.image-tape {
+  position: absolute;
+  top: -7px;
+  width: 46px;
+  height: 14px;
+  background: rgba(254, 240, 138, 0.72);
+  border: 1px solid rgba(202, 138, 4, 0.25);
+  z-index: 2;
+}
+
+.image-tape.left {
+  left: 12px;
+  transform: rotate(-12deg);
+}
+
+.image-tape.right {
+  right: 12px;
+  transform: rotate(12deg);
+}
+
+.note-attached-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 520px;
+  object-fit: contain;
+  border-radius: 2px;
+}
+
+@media print {
+  .note-image-card {
+    break-inside: avoid;
+    border: none;
+    background: transparent;
+    padding: 4px 0;
   }
 }

@@ -4,6 +4,7 @@ import {
   Underline,
   Eraser,
   PenTool,
+  ImagePlus,
   Table2,
   StickyNote,
   Sparkles,
@@ -174,6 +175,17 @@ export default function FormatDock({
           >
             <PenTool size={13} />
             <span>+ Diagram</span>
+          </button>
+          <button
+            type="button"
+            className="dock-action-btn"
+            disabled={disabled}
+            title="Split text at cursor & insert an image"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => actions?.splitAndInsertImage?.()}
+          >
+            <ImagePlus size={13} />
+            <span>+ Image</span>
           </button>
           <button
             type="button"

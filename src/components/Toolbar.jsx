@@ -3,6 +3,7 @@ import {
   PanelLeft,
   ClipboardPaste,
   PenTool,
+  ImagePlus,
   Type,
   StickyNote,
   Table2,
@@ -22,6 +23,7 @@ export default function Toolbar({
   onOpenPasteWizard,
   onAddTextBlock,
   onAddDiagramBlock,
+  onAddImageBlock,
   onAddTableBlock,
   onAddStickyBlock,
   onPrintPdf,
@@ -258,6 +260,10 @@ export default function Toolbar({
         <button type="button" className="insert-chip primary" onClick={onAddDiagramBlock}>
           <PenTool size={13} />
           <span>+ Sketch / Diagram</span>
+        </button>
+        <button type="button" className="insert-chip" onClick={onAddImageBlock}>
+          <ImagePlus size={13} />
+          <span>+ Image</span>
         </button>
         <button type="button" className="insert-chip" onClick={onAddTableBlock}>
           <Table2 size={13} />

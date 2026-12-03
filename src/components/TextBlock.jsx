@@ -7,6 +7,7 @@ import {
   plainTextToSafeHtml,
   htmlToPlainText,
 } from '../utils/sanitizeHtml';
+import { validateAndReadImageFile } from './ImageBlock';
 
 export default function TextBlock({
   block,
@@ -19,6 +20,7 @@ export default function TextBlock({
   registerActions,
   onChange,
   onInsertDiagramAtCursor,
+  onInsertImageAtCursor,
   onInsertStickyAfter,
   onInsertTableAfter,
   onDelete,
@@ -244,13 +246,17 @@ export default function TextBlock({
     });
   };
 
-  const splitAndInsertDiagram = () => {
+  const getCursorSplitData = () => {
     const el = editorRef.current;
     const sel = window.getSelection();
     let range = null;
     if (el && sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
       range = sel.getRangeAt(0);
-    } else if (el && savedRangeRef.current && el.contains(savedRangeRef.current.anchorNode || savedRangeRef.current.startContainer)) {
+    } else if (
+      el &&
+      savedRangeRef.current &&
+      el.contains(savedRangeRef.current.anchorNode || savedRangeRef.current.startContainer)
+    ) {
       range = savedRangeRef.current;
     }
 
@@ -274,17 +280,18 @@ export default function TextBlock({
       const afterText = htmlToPlainText(afterHtml);
 
       if (afterText.trim().length > 0 && beforeText.trim().length > 0) {
-        onInsertDiagramAtCursor(block.id, {
-          beforeHtml,
-          beforeText,
-          afterHtml,
-          afterText,
-        });
-        return;
+        return { beforeHtml, beforeText, afterHtml, afterText };
       }
     }
+    return null;
+  };
 
-    onInsertDiagramAtCursor(block.id, null);
+  const splitAndInsertDiagram = () => {
+    onInsertDiagramAtCursor(block.id, getCursorSplitData());
+  };
+
+  const splitAndInsertImage = (initialSrc = null) => {
+    onInsertImageAtCursor(block.id, getCursorSplitData(), initialSrc);
   };
 
   // Expose live actions to the Left FormatDock
@@ -298,6 +305,7 @@ export default function TextBlock({
       applyCustomSize,
       setBlockFont: (fontId) => onChange({ ...block, fontId }),
       splitAndInsertDiagram,
+      splitAndInsertImage: () => splitAndInsertImage(null),
       insertTableAfter: () => onInsertTableAfter(block.id),
       insertStickyAfter: () => onInsertStickyAfter(block.id),
       cleanPasted,
@@ -306,6 +314,24 @@ export default function TextBlock({
   });
 
   const handlePaste = (e) => {
+    const items = e.clipboardData?.items;
+    if (items) {
+      for (const item of Array.from(items)) {
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            validateAndReadImageFile(
+              file,
+              (dataUrl) => splitAndInsertImage(dataUrl),
+              (errMsg) => window.alert(errMsg)
+            );
+            return;
+          }
+        }
+      }
+    }
+
     e.preventDefault();
     const plain = e.clipboardData?.getData('text/plain') || '';
     if (!plain) return;
@@ -360,27 +386,32 @@ export default function TextBlock({
       </div>
 
       <div
-        ref={editorRef}
-        contentEditable
-        suppressContentEditableWarning
-        className={`handwritten-rich-editor ${humanize ? 'human-ink-feel' : ''}`}
-        style={{
-          fontFamily: effectiveFontMeta.family,
-          fontSize: `${computedSize}px`,
-          lineHeight: `${lineHeight}px`,
-          color: inkHex,
-          ...microStyle,
-        }}
-        data-placeholder="Paste your text or start writing here... Use the left panel to Underline, Highlight, or Resize!"
-        onFocus={() => onFocusBlock(block.id)}
-        onMouseDown={() => onFocusBlock(block.id)}
-        onInput={emitChange}
-        onKeyDown={handleEditorKeyDown}
-        onPaste={handlePaste}
-        onMouseUp={saveSelection}
-        onKeyUp={saveSelection}
-        onBlur={saveSelection}
-      />
+        className="ruled-lines-wrapper"
+        style={{ '--rule-h': `${lineHeight}px` }}
+      >
+        <div
+          ref={editorRef}
+          contentEditable
+          suppressContentEditableWarning
+          className={`handwritten-rich-editor ${humanize ? 'human-ink-feel' : ''}`}
+          style={{
+            fontFamily: effectiveFontMeta.family,
+            fontSize: `${computedSize}px`,
+            lineHeight: `${lineHeight}px`,
+            color: inkHex,
+            ...microStyle,
+          }}
+          data-placeholder="Paste text or screenshots (Ctrl+V), or write here..."
+          onFocus={() => onFocusBlock(block.id)}
+          onMouseDown={() => onFocusBlock(block.id)}
+          onInput={emitChange}
+          onKeyDown={handleEditorKeyDown}
+          onPaste={handlePaste}
+          onMouseUp={saveSelection}
+          onKeyUp={saveSelection}
+          onBlur={saveSelection}
+        />
+      </div>
     </div>
   );
 }

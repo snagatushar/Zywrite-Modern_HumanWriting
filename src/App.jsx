@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { PenTool, Type, StickyNote, Table2, Plus } from 'lucide-react';
+import { PenTool, ImagePlus, Type, StickyNote, Table2, Plus } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Toolbar from './components/Toolbar';
 import FormatDock from './components/FormatDock';
 import TextBlock from './components/TextBlock';
 import DiagramBlock from './components/DiagramBlock';
+import ImageBlock from './components/ImageBlock';
 import StickyBlock from './components/StickyBlock';
 import TableBlock from './components/TableBlock';
 import PasteWizardModal from './components/PasteWizardModal';
@@ -115,6 +116,9 @@ export default function App() {
         } else if (k === 'd' && activeView === 'editor') {
           e.preventDefault();
           handleAppendBlock('diagram');
+        } else if (k === 'i' && activeView === 'editor') {
+          e.preventDefault();
+          handleAppendBlock('image');
         } else if (k === 't' && activeView === 'editor') {
           e.preventDefault();
           handleAppendBlock('table');
@@ -244,6 +248,7 @@ export default function App() {
       applyCustomSize: (px) => invoke('applyCustomSize', px),
       setBlockFont: (fontId) => invoke('setBlockFont', fontId),
       splitAndInsertDiagram: () => invoke('splitAndInsertDiagram'),
+      splitAndInsertImage: () => invoke('splitAndInsertImage'),
       insertTableAfter: () => invoke('insertTableAfter'),
       insertStickyAfter: () => invoke('insertStickyAfter'),
       cleanPasted: () => invoke('cleanPasted'),
@@ -388,19 +393,11 @@ export default function App() {
     });
   };
 
-  const handleInsertDiagramAtCursor = (blockId, splitData) => {
+  const insertBlockAtTextCursor = (blockId, splitData, insertedBlock) => {
     updateActiveNote((note) => {
       const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
       if (idx === -1) return note;
       const target = note.blocks[idx];
-      const newDiagram = {
-        id: makeId('diag'),
-        type: 'diagram',
-        height: 270,
-        caption: '',
-        sketchy: true,
-        elements: [],
-      };
 
       const nextBlocks = [...note.blocks];
       if (splitData && splitData.afterText?.trim()) {
@@ -422,12 +419,11 @@ export default function App() {
             html: splitData.beforeHtml,
             syncToken: Date.now() + 1,
           },
-          newDiagram,
+          insertedBlock,
           afterBlock
         );
       } else {
-        // Insert diagram right below this block + an empty text block if this was the last one
-        const inserts = [newDiagram];
+        const inserts = [insertedBlock];
         if (idx === nextBlocks.length - 1) {
           inserts.push({ id: makeId('blk'), type: 'text', content: '', html: '' });
         }
@@ -435,6 +431,28 @@ export default function App() {
       }
 
       return { ...note, blocks: nextBlocks };
+    });
+  };
+
+  const handleInsertDiagramAtCursor = (blockId, splitData) => {
+    insertBlockAtTextCursor(blockId, splitData, {
+      id: makeId('diag'),
+      type: 'diagram',
+      height: 270,
+      caption: '',
+      sketchy: true,
+      elements: [],
+    });
+  };
+
+  const handleInsertImageAtCursor = (blockId, splitData, initialSrc = null) => {
+    insertBlockAtTextCursor(blockId, splitData, {
+      id: makeId('img'),
+      type: 'image',
+      src: initialSrc,
+      size: 'md',
+      align: 'center',
+      caption: '',
     });
   };
 
@@ -485,6 +503,15 @@ export default function App() {
           caption: '',
           sketchy: true,
           elements: [],
+        };
+      } else if (type === 'image') {
+        block = {
+          id: makeId('img'),
+          type: 'image',
+          src: null,
+          size: 'md',
+          align: 'center',
+          caption: '',
         };
       } else if (type === 'sticky') {
         block = {
@@ -699,6 +726,7 @@ export default function App() {
               onOpenPasteWizard={() => setPasteModalOpen(true)}
               onAddTextBlock={() => handleAppendBlock('text')}
               onAddDiagramBlock={() => handleAppendBlock('diagram')}
+              onAddImageBlock={() => handleAppendBlock('image')}
               onAddTableBlock={() => handleAppendBlock('table')}
               onAddStickyBlock={() => handleAppendBlock('sticky')}
               onPrintPdf={() => window.print()}
@@ -817,6 +845,24 @@ export default function App() {
                     );
                   }
 
+                  if (block.type === 'image') {
+                    return (
+                      <ImageBlock
+                        key={block.id}
+                        block={block}
+                        fontFamily={fontMeta.family}
+                        inkHex={inkMeta.hex}
+                        humanize={noteStyle.humanize}
+                        onChange={handleUpdateBlock}
+                        onDelete={() => handleDeleteBlock(block.id)}
+                        onMoveUp={() => handleMoveBlock(index, -1)}
+                        onMoveDown={() => handleMoveBlock(index, 1)}
+                        isFirst={isFirst}
+                        isLast={isLast}
+                      />
+                    );
+                  }
+
                   if (block.type === 'table') {
                     return (
                       <TableBlock
@@ -849,6 +895,7 @@ export default function App() {
                       registerActions={registerBlockActions}
                       onChange={handleUpdateBlock}
                       onInsertDiagramAtCursor={handleInsertDiagramAtCursor}
+                      onInsertImageAtCursor={handleInsertImageAtCursor}
                       onInsertStickyAfter={handleInsertStickyAfter}
                       onInsertTableAfter={handleInsertTableAfter}
                       onDelete={() => handleDeleteBlock(block.id)}
@@ -879,6 +926,14 @@ export default function App() {
                 >
                   <PenTool size={15} />
                   <span>Add Hand-Drawn Diagram</span>
+                </button>
+                <button
+                  type="button"
+                  className="bottom-add-btn"
+                  onClick={() => handleAppendBlock('image')}
+                >
+                  <ImagePlus size={15} />
+                  <span>Add Image</span>
                 </button>
                 <button
                   type="button"

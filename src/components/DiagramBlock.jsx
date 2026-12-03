@@ -21,6 +21,7 @@ import {
   Minimize2,
 } from 'lucide-react';
 import { DIAGRAM_PALETTE } from '../constants/styles';
+import { validateAndReadImageFile } from './ImageBlock';
 
 const TOOLS = [
   { id: 'pen', label: 'Pen', icon: Pencil },
@@ -443,31 +444,11 @@ export default function DiagramBlock({
   const handleImageUpload = (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
-
-    const allowedTypes = new Set([
-      'image/png',
-      'image/jpeg',
-      'image/jpg',
-      'image/webp',
-      'image/gif',
-    ]);
-    if (!allowedTypes.has(file.type)) {
-      window.alert('Please choose a PNG, JPG, WebP, or GIF image.');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      window.alert('Image size must be 5 MB or less.');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
-        onChange({ ...block, backgroundImage: reader.result });
-      }
-    };
-    reader.readAsDataURL(file);
+    validateAndReadImageFile(
+      file,
+      (dataUrl) => onChange({ ...block, backgroundImage: dataUrl }),
+      (errMsg) => window.alert(errMsg)
+    );
   };
 
   const handleCommitTextLabel = () => {

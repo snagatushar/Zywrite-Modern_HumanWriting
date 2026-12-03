@@ -208,6 +208,12 @@ function noteToReadableMarkdown(note, subjectName) {
         lines.push(`*Diagram: ${block.caption}*`);
       }
       lines.push('');
+    } else if (block.type === 'image') {
+      lines.push(`![Image: ${block.caption || 'Attached image'}](image-${block.id})`);
+      if (block.caption) {
+        lines.push(`*Image: ${block.caption}*`);
+      }
+      lines.push('');
     } else if (block.type === 'table') {
       if (block.title) lines.push(`### ${block.title}`);
       const headers = block.headers || ['Column 1', 'Column 2'];
@@ -319,6 +325,17 @@ function sanitizeDiagramElement(el) {
   return clean;
 }
 
+function sanitizeImageDataUrl(val) {
+  if (
+    typeof val === 'string' &&
+    val.length <= MAX_IMAGE_DATA_URL_LEN &&
+    SAFE_IMAGE_DATA_URL_RE.test(val)
+  ) {
+    return val;
+  }
+  return null;
+}
+
 function sanitizeBlock(blk) {
   if (!blk || typeof blk !== 'object' || Array.isArray(blk)) return null;
   const id = safeStr(blk.id, 64, `blk-${Date.now()}`);
@@ -370,14 +387,7 @@ function sanitizeBlock(blk) {
   }
 
   if (blk.type === 'diagram') {
-    let backgroundImage = null;
-    if (
-      typeof blk.backgroundImage === 'string' &&
-      blk.backgroundImage.length <= MAX_IMAGE_DATA_URL_LEN &&
-      SAFE_IMAGE_DATA_URL_RE.test(blk.backgroundImage)
-    ) {
-      backgroundImage = blk.backgroundImage;
-    }
+    const backgroundImage = sanitizeImageDataUrl(blk.backgroundImage);
 
     const elements = Array.isArray(blk.elements)
       ? blk.elements.slice(0, 2000).map(sanitizeDiagramElement).filter(Boolean)
@@ -391,6 +401,19 @@ function sanitizeBlock(blk) {
       sketchy: blk.sketchy !== false,
       backgroundImage,
       elements,
+    };
+  }
+
+  if (blk.type === 'image') {
+    const allowedSizes = new Set(['sm', 'md', 'lg', 'full']);
+    const allowedAligns = new Set(['left', 'center', 'right']);
+    return {
+      id,
+      type: 'image',
+      src: sanitizeImageDataUrl(blk.src),
+      size: allowedSizes.has(blk.size) ? blk.size : 'md',
+      align: allowedAligns.has(blk.align) ? blk.align : 'center',
+      caption: safeStr(blk.caption, 300, ''),
     };
   }
 
