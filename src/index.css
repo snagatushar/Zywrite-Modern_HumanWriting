@@ -791,6 +791,24 @@ textarea {
   position: relative;
 }
 
+.paper-svg-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.sheet-meta-bar,
+.sheet-title-input,
+.sheet-blocks,
+.sheet-bottom-actions {
+  position: relative;
+  z-index: 1;
+}
+
 /* Paper Background Styles */
 .paper-ruled {
   background-image: linear-gradient(
@@ -803,22 +821,25 @@ textarea {
 }
 
 .paper-ruled .ruled-lines-wrapper {
+  position: relative;
   margin-left: -76px;
   margin-right: -44px;
   padding-left: 76px;
   padding-right: 44px;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent calc(var(--rule-h, 32px) - 1.5px),
-    #bfdbfe calc(var(--rule-h, 32px) - 1.5px),
-    #bfdbfe var(--rule-h, 32px)
-  );
-  background-size: 100% var(--rule-h, 32px);
-  background-position: 0 -2px;
+}
+
+.ruled-lines-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .paper-ruled .handwritten-rich-editor {
+  position: relative;
+  z-index: 1;
   min-height: calc(var(--rule-h, 32px) * 4);
 }
 
@@ -1581,6 +1602,10 @@ textarea {
     margin-right: -20px;
     padding-left: 36px;
     padding-right: 20px;
+  }
+
+  .paper-red-margin-line {
+    transform: translateX(-34px);
   }
 }
 

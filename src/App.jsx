@@ -8,6 +8,7 @@ import DiagramBlock from './components/DiagramBlock';
 import ImageBlock from './components/ImageBlock';
 import StickyBlock from './components/StickyBlock';
 import TableBlock from './components/TableBlock';
+import PaperSvgBackdrop from './components/PaperSvgBackdrop';
 import PasteWizardModal from './components/PasteWizardModal';
 import StorageModal from './components/StorageModal';
 import ShortcutsModal from './components/ShortcutsModal';
@@ -796,6 +797,7 @@ export default function App() {
             </div>
           ) : (
             <article ref={sheetRef} className={`notebook-sheet paper-${noteStyle.paperId}`}>
+              <PaperSvgBackdrop paperId={noteStyle.paperId} />
               {/* Subject & Date Header on Paper */}
               <div className="sheet-meta-bar">
                 <div className="sheet-subject-pill" style={{ borderColor: activeSubject?.color }}>
@@ -921,6 +923,7 @@ export default function App() {
                       fontMeta={fontMeta}
                       inkHex={inkMeta.hex}
                       fontSize={noteStyle.fontSize}
+                      paperId={noteStyle.paperId}
                       humanize={noteStyle.humanize}
                       isFocused={effectiveTextBlock?.id === block.id}
                       onFocusBlock={setFocusedBlockId}

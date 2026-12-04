@@ -14,6 +14,7 @@ export default function TextBlock({
   fontMeta,
   inkHex,
   fontSize,
+  paperId,
   humanize,
   isFocused,
   onFocusBlock,
@@ -389,6 +390,30 @@ export default function TextBlock({
         className="ruled-lines-wrapper"
         style={{ '--rule-h': `${lineHeight}px` }}
       >
+        {paperId === 'ruled' && (
+          <svg className="ruled-lines-svg" aria-hidden="true">
+            <defs>
+              <pattern
+                id={`zy-rule-${block.id}`}
+                width="16"
+                height={lineHeight}
+                patternUnits="userSpaceOnUse"
+                y="-2"
+              >
+                <line
+                  x1="0"
+                  y1={lineHeight - 1}
+                  x2="16"
+                  y2={lineHeight - 1}
+                  stroke="#bfdbfe"
+                  strokeWidth="1.35"
+                />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill={`url(#zy-rule-${block.id})`} />
+          </svg>
+        )}
+
         <div
           ref={editorRef}
           contentEditable
