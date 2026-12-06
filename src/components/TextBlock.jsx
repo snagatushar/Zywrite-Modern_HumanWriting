@@ -89,14 +89,22 @@ export default function TextBlock({
     }
   };
 
+  useEffect(() => {
+    const onSelectionChange = () => {
+      saveSelection();
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => document.removeEventListener('selectionchange', onSelectionChange);
+  }, []);
+
   const restoreSelection = () => {
     const el = editorRef.current;
     if (!el) return null;
-    el.focus();
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
       return sel.getRangeAt(0);
     }
+    el.focus();
     if (savedRangeRef.current) {
       sel.removeAllRanges();
       sel.addRange(savedRangeRef.current);
@@ -105,40 +113,74 @@ export default function TextBlock({
     return null;
   };
 
-  const wrapSelectionElement = (tagName, styles = {}, className = '') => {
-    const range = restoreSelection();
+  /**
+   * Safely wraps each selected text run inside inline elements without ever
+   * wrapping block-level <div> or <p> elements across multi-line selections.
+   */
+  const wrapSelectedTextRuns = (range, createWrapper) => {
     if (!range || range.collapsed) return false;
+    const el = editorRef.current;
+    if (!el) return false;
 
-    const wrapper = document.createElement(tagName);
-    if (className) wrapper.className = className;
-    Object.entries(styles).forEach(([k, v]) => {
-      wrapper.style[k] = v;
+    const root =
+      range.commonAncestorContainer.nodeType === Node.TEXT_NODE
+        ? range.commonAncestorContainer.parentNode
+        : range.commonAncestorContainer;
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => {
+        if (!node.nodeValue || !node.nodeValue.length) return NodeFilter.FILTER_REJECT;
+        return range.intersectsNode(node)
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_REJECT;
+      },
     });
 
-    const fragment = range.extractContents();
-    if (tagName === 'mark') {
-      fragment.querySelectorAll('mark').forEach((m) => {
-        while (m.firstChild) m.parentNode.insertBefore(m.firstChild, m);
-        m.remove();
-      });
+    const textNodes = [];
+    let current;
+    while ((current = walker.nextNode())) {
+      textNodes.push(current);
     }
-    if (tagName === 'span' && styles.fontSize) {
-      fragment.querySelectorAll('span[style*="font-size"]').forEach((sp) => {
-        sp.style.fontSize = '';
-      });
+    if (textNodes.length === 0) return false;
+
+    let firstWrapper = null;
+    let lastWrapper = null;
+
+    for (let i = 0; i < textNodes.length; i++) {
+      let textNode = textNodes[i];
+      let startOff = textNode === range.startContainer ? range.startOffset : 0;
+      let endOff =
+        textNode === range.endContainer ? range.endOffset : textNode.nodeValue.length;
+
+      if (startOff >= endOff) continue;
+
+      if (endOff < textNode.nodeValue.length) {
+        textNode.splitText(endOff);
+      }
+      if (startOff > 0) {
+        textNode = textNode.splitText(startOff);
+      }
+
+      const wrapper = createWrapper();
+      textNode.parentNode.insertBefore(wrapper, textNode);
+      wrapper.appendChild(textNode);
+
+      if (!firstWrapper) firstWrapper = wrapper;
+      lastWrapper = wrapper;
     }
 
-    wrapper.appendChild(fragment);
-    range.insertNode(wrapper);
-
-    const sel = window.getSelection();
-    const nextRange = document.createRange();
-    nextRange.selectNodeContents(wrapper);
-    sel.removeAllRanges();
-    sel.addRange(nextRange);
-    savedRangeRef.current = nextRange.cloneRange();
-    emitChange();
-    return true;
+    if (firstWrapper && lastWrapper) {
+      const sel = window.getSelection();
+      const nextRange = document.createRange();
+      nextRange.setStartBefore(firstWrapper);
+      nextRange.setEndAfter(lastWrapper);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+      savedRangeRef.current = nextRange.cloneRange();
+      emitChange();
+      return true;
+    }
+    return false;
   };
 
   const toggleUnderline = () => {
@@ -166,7 +208,11 @@ export default function TextBlock({
       return;
     }
 
-    wrapSelectionElement('u', {}, 'hand-u-wavy');
+    wrapSelectedTextRuns(range, () => {
+      const u = document.createElement('u');
+      u.className = 'hand-u-wavy';
+      return u;
+    });
   };
 
   const toggleBold = () => {
@@ -177,35 +223,46 @@ export default function TextBlock({
     emitChange();
   };
 
+  const stripTransparentHighlightSpans = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    el.querySelectorAll('span, mark').forEach((node) => {
+      const bg = node.style?.backgroundColor;
+      if (bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)') {
+        node.style.backgroundColor = '';
+        if (!node.getAttribute('style') && node.classList.length === 0) {
+          const parent = node.parentNode;
+          while (node.firstChild) parent.insertBefore(node.firstChild, node);
+          node.remove();
+        }
+      }
+    });
+  };
+
   const applyHighlight = (rgba) => {
     const range = restoreSelection();
-    if (!range || range.collapsed || range.toString().length === 0) return;
-    wrapSelectionElement('mark', { backgroundColor: rgba });
+    if (!range) return;
+    try {
+      document.execCommand('styleWithCSS', false, true);
+    } catch {
+      // ignore in browsers without styleWithCSS
+    }
+    document.execCommand('hiliteColor', false, rgba);
+    saveSelection();
+    emitChange();
   };
 
   const clearHighlight = () => {
     const range = restoreSelection();
-    if (!range || range.collapsed) return;
-
-    let node = range.commonAncestorContainer;
-    if (node.nodeType === Node.TEXT_NODE) node = node.parentNode;
-    const ancestorMark = node?.closest?.('mark');
-    if (ancestorMark && editorRef.current?.contains(ancestorMark)) {
-      const parent = ancestorMark.parentNode;
-      while (ancestorMark.firstChild) {
-        parent.insertBefore(ancestorMark.firstChild, ancestorMark);
-      }
-      ancestorMark.remove();
-      emitChange();
-      return;
+    if (!range) return;
+    try {
+      document.execCommand('styleWithCSS', false, true);
+    } catch {
+      // ignore
     }
-
-    const fragment = range.extractContents();
-    fragment.querySelectorAll('mark').forEach((m) => {
-      while (m.firstChild) m.parentNode.insertBefore(m.firstChild, m);
-      m.remove();
-    });
-    range.insertNode(fragment);
+    document.execCommand('hiliteColor', false, 'transparent');
+    stripTransparentHighlightSpans();
+    saveSelection();
     emitChange();
   };
 
@@ -224,7 +281,12 @@ export default function TextBlock({
       el?.contains(savedRangeRef.current.commonAncestorContainer);
 
     if (hasLiveSel || hasSavedSel) {
-      wrapSelectionElement('span', { fontSize: `${clamped}px` });
+      const range = restoreSelection();
+      wrapSelectedTextRuns(range, () => {
+        const sp = document.createElement('span');
+        sp.style.fontSize = `${clamped}px`;
+        return sp;
+      });
     } else {
       onChange({ ...block, fontSize: clamped });
     }

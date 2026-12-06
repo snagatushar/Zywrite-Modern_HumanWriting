@@ -2025,10 +2025,13 @@ textarea {
   text-underline-offset: 4px;
 }
 
-.handwritten-rich-editor mark {
+.handwritten-rich-editor mark,
+.handwritten-rich-editor span[style*="background-color"] {
   color: inherit;
   padding: 0 3px;
   border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }

@@ -40,7 +40,7 @@ export function plainTextToSafeHtml(text) {
   const escaped = escapeHtml(text);
   const withMarks = escaped.replace(
     /==(.+?)==/g,
-    '<mark style="background-color: rgba(253, 224, 71, 0.65);">$1</mark>'
+    '<span style="background-color: rgba(253, 224, 71, 0.65);">$1</span>'
   );
   return withMarks.replace(/\n/g, '<br>');
 }
@@ -75,7 +75,7 @@ export function sanitizeRichHtml(dirtyHtml) {
       return frag;
     }
 
-    const outTag = tag === 'FONT' ? 'SPAN' : tag;
+    const outTag = tag === 'FONT' || tag === 'MARK' ? 'SPAN' : tag;
     const el = document.createElement(outTag.toLowerCase());
 
     // Preserve safe class names
@@ -89,8 +89,16 @@ export function sanitizeRichHtml(dirtyHtml) {
     // Preserve safe inline styles
     const style = node.style;
     if (style) {
-      if (style.backgroundColor && SAFE_COLOR_RE.test(style.backgroundColor.trim())) {
-        el.style.backgroundColor = style.backgroundColor.trim();
+      const bg = style.backgroundColor?.trim();
+      if (
+        bg &&
+        bg !== 'transparent' &&
+        bg !== 'rgba(0, 0, 0, 0)' &&
+        SAFE_COLOR_RE.test(bg)
+      ) {
+        el.style.backgroundColor = bg;
+      } else if (tag === 'MARK') {
+        el.style.backgroundColor = 'rgba(253, 224, 71, 0.65)';
       }
       if (style.color && SAFE_COLOR_RE.test(style.color.trim())) {
         el.style.color = style.color.trim();
