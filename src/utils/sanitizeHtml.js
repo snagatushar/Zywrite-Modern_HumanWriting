@@ -1,8 +1,13 @@
 /**
  * Strict DOMParser-based HTML sanitizer and safe DOM fragment builder.
- * Never assigns untrusted HTML strings to element.innerHTML; builds fresh
- * DOM nodes via createElement / createTextNode and replaceChildren().
+ * Enforces input length, recursion depth, and total node caps (CWE-400 safe),
+ * and builds fresh DOM nodes without setting innerHTML on live elements.
  */
+
+const MAX_HTML_LEN = 400000;
+const MAX_PLAIN_LEN = 200000;
+const MAX_DOM_DEPTH = 32;
+const MAX_DOM_NODES = 15000;
 
 const ALLOWED_TAGS = new Set([
   'B',
@@ -20,19 +25,20 @@ const ALLOWED_TAGS = new Set([
 
 const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
 const SAFE_RGB_COLOR_RE =
-  /^rgba?\(\d{1,3},\s?\d{1,3},\s?\d{1,3}(?:,\s?(?:0|1|0?\.\d+))?\)$/;
-const SAFE_SIZE_RE = /^\d{1,3}(?:\.\d+)?px$/i;
+  /^rgba?\(\d{1,3},\s?\d{1,3},\s?\d{1,3}(?:,\s?(?:0|1|0?\.\d{1,6}))?\)$/;
+const SAFE_SIZE_RE = /^\d{1,3}(?:\.\d{1,2})?px$/i;
 const SAFE_FONT_RE = /^['"]?[a-zA-Z0-9 -]{1,50}['"]?(?:,\s?(?:cursive|sans-serif|serif))?$/;
 
 function isSafeCssColor(val) {
-  if (typeof val !== 'string') return false;
-  const trimmed = val.trim().replace(/\s+/g, ' ');
+  if (typeof val !== 'string' || val.length > 80) return false;
+  const trimmed = val.trim().replace(/[ \t]+/g, ' ');
   if (trimmed === 'transparent') return true;
   return SAFE_HEX_COLOR_RE.test(trimmed) || SAFE_RGB_COLOR_RE.test(trimmed);
 }
 
 export function escapeHtml(str) {
   return String(str || '')
+    .slice(0, MAX_PLAIN_LEN)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -41,19 +47,43 @@ export function escapeHtml(str) {
 
 /**
  * Converts plain text (including legacy ==highlight== markers) into safe HTML
- * for serialized block storage.
+ * using linear indexOf scanning (no regex backtracking).
  */
 export function plainTextToSafeHtml(text) {
-  if (!text) return '';
+  if (typeof text !== 'string' || !text) return '';
   const escaped = escapeHtml(text);
-  const withMarks = escaped.replace(
-    /==([^=\n]+)==/g,
-    '<span style="background-color: rgba(253, 224, 71, 0.65);">$1</span>'
-  );
-  return withMarks.replace(/\n/g, '<br>');
+
+  const parts = [];
+  let cursor = 0;
+  while (cursor < escaped.length) {
+    const start = escaped.indexOf('==', cursor);
+    if (start === -1) {
+      parts.push(escaped.slice(cursor));
+      break;
+    }
+    const lineEnd = escaped.indexOf('\n', start + 2);
+    const end = escaped.indexOf('==', start + 2);
+    if (end === -1 || (lineEnd !== -1 && end > lineEnd) || end === start + 2) {
+      parts.push(escaped.slice(cursor, start + 2));
+      cursor = start + 2;
+      continue;
+    }
+    parts.push(escaped.slice(cursor, start));
+    parts.push('<span style="background-color: rgba(253, 224, 71, 0.65);">');
+    parts.push(escaped.slice(start + 2, end));
+    parts.push('</span>');
+    cursor = end + 2;
+  }
+
+  return parts.join('').replace(/\n/g, '<br>');
 }
 
-function buildCleanedNode(node) {
+function buildCleanedNode(node, state, depth) {
+  if (depth > MAX_DOM_DEPTH || state.count >= MAX_DOM_NODES) {
+    return null;
+  }
+  state.count += 1;
+
   if (node.nodeType === Node.TEXT_NODE) {
     return document.createTextNode(node.textContent || '');
   }
@@ -69,7 +99,8 @@ function buildCleanedNode(node) {
   if (!ALLOWED_TAGS.has(tag)) {
     const frag = document.createDocumentFragment();
     for (const child of Array.from(node.childNodes)) {
-      const cleanedChild = buildCleanedNode(child);
+      if (state.count >= MAX_DOM_NODES) break;
+      const cleanedChild = buildCleanedNode(child, state, depth + 1);
       if (cleanedChild) frag.appendChild(cleanedChild);
     }
     return frag;
@@ -97,13 +128,17 @@ function buildCleanedNode(node) {
     if (style.color && isSafeCssColor(style.color)) {
       el.style.color = style.color.trim();
     }
-    if (style.fontSize && SAFE_SIZE_RE.test(style.fontSize.trim())) {
+    if (style.fontSize && style.fontSize.length <= 16 && SAFE_SIZE_RE.test(style.fontSize.trim())) {
       const px = parseFloat(style.fontSize);
       if (px >= 10 && px <= 72) {
         el.style.fontSize = `${px}px`;
       }
     }
-    if (style.fontFamily && SAFE_FONT_RE.test(style.fontFamily.trim())) {
+    if (
+      style.fontFamily &&
+      style.fontFamily.length <= 80 &&
+      SAFE_FONT_RE.test(style.fontFamily.trim())
+    ) {
       el.style.fontFamily = style.fontFamily.trim();
     }
     if (style.textDecorationLine === 'underline' || style.textDecoration === 'underline') {
@@ -117,7 +152,8 @@ function buildCleanedNode(node) {
   }
 
   for (const child of Array.from(node.childNodes)) {
-    const cleanedChild = buildCleanedNode(child);
+    if (state.count >= MAX_DOM_NODES) break;
+    const cleanedChild = buildCleanedNode(child, state, depth + 1);
     if (cleanedChild) el.appendChild(cleanedChild);
   }
   return el;
@@ -131,14 +167,17 @@ export function buildSafeDomFragment(dirtyHtml) {
   const frag = document.createDocumentFragment();
   if (typeof dirtyHtml !== 'string' || !dirtyHtml) return frag;
 
+  const bounded = dirtyHtml.slice(0, MAX_HTML_LEN);
   if (typeof DOMParser === 'undefined') {
-    frag.appendChild(document.createTextNode(dirtyHtml));
+    frag.appendChild(document.createTextNode(bounded));
     return frag;
   }
 
-  const doc = new DOMParser().parseFromString(dirtyHtml, 'text/html');
+  const doc = new DOMParser().parseFromString(bounded, 'text/html');
+  const state = { count: 0 };
   for (const child of Array.from(doc.body.childNodes)) {
-    const cleaned = buildCleanedNode(child);
+    if (state.count >= MAX_DOM_NODES) break;
+    const cleaned = buildCleanedNode(child, state, 0);
     if (cleaned) frag.appendChild(cleaned);
   }
   return frag;
@@ -155,7 +194,7 @@ export function sanitizeRichHtml(dirtyHtml) {
 }
 
 export function htmlToPlainText(html) {
-  if (!html || typeof DOMParser === 'undefined') return '';
-  const doc = new DOMParser().parseFromString(html, 'text/html');
+  if (typeof html !== 'string' || !html || typeof DOMParser === 'undefined') return '';
+  const doc = new DOMParser().parseFromString(html.slice(0, MAX_HTML_LEN), 'text/html');
   return (doc.body.innerText || doc.body.textContent || '').trim();
 }

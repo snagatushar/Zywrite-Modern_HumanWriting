@@ -158,18 +158,23 @@ export async function verifyFolderPermission(handle, requestIfNeeded = false) {
 const FORBIDDEN_FILENAME_CHARS = new Set(['<', '>', ':', '"', '/', '\\', '|', '?', '*']);
 
 function sanitizeFileName(name) {
-  const raw = String(name || 'Untitled');
+  const raw = String(name || 'Untitled').slice(0, 200);
   let out = '';
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
     const code = raw.charCodeAt(i);
-    out += code < 32 || FORBIDDEN_FILENAME_CHARS.has(ch) ? '_' : ch;
+    if (code < 32 || FORBIDDEN_FILENAME_CHARS.has(ch)) {
+      out += '_';
+    } else if (ch === '\t' || ch === '\r' || ch === '\n') {
+      out += ' ';
+    } else {
+      out += ch;
+    }
   }
   while (out.startsWith('.')) {
     out = out.slice(1);
   }
-  const normalized = out.replace(/[ \t\r\n]+/g, ' ').trim();
-  return normalized.slice(0, 60) || 'Untitled';
+  return out.trim().slice(0, 60) || 'Untitled';
 }
 
 function noteToReadableMarkdown(note, subjectName) {
@@ -493,6 +498,9 @@ export async function importFromLocalFolder(dirHandle) {
       fileHandle = await dirHandle.getFileHandle('inknote-backup.json');
     }
     const file = await fileHandle.getFile();
+    if (file.size > 25 * 1024 * 1024) {
+      throw new Error('Backup file in folder is too large (max 25 MB).');
+    }
     const text = await file.text();
     const parsed = JSON.parse(text);
     return sanitizeWorkspaceBackup(parsed);

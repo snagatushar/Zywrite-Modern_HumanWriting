@@ -13,14 +13,16 @@ export default function PasteWizardModal({ isOpen, onClose, onInsertBlocks }) {
 
   const handleApply = (replaceAll) => {
     if (!rawText.trim()) return;
-    const processed = cleanFormatting ? humanizePastedText(rawText) : rawText.trim();
+    const bounded = rawText.slice(0, 200000);
+    const processed = cleanFormatting ? humanizePastedText(bounded) : bounded.trim();
 
     let chunks = [processed];
     if (splitParagraphs) {
       chunks = processed
-        .split(/\n{2,}/)
+        .split('\n\n')
         .map((c) => c.trim())
-        .filter(Boolean);
+        .filter(Boolean)
+        .slice(0, 200);
     }
 
     const newBlocks = chunks.map((chunk, idx) => ({
@@ -59,6 +61,7 @@ export default function PasteWizardModal({ isOpen, onClose, onInsertBlocks }) {
           className="paste-wizard-textarea"
           autoFocus
           rows={10}
+          maxLength={200000}
           placeholder="Paste your text here (Ctrl+V)..."
           value={rawText}
           onChange={(e) => setRawText(e.target.value)}
