@@ -33,9 +33,10 @@ import {
   downloadBackupFile,
   sanitizeWorkspaceBackup,
 } from './utils/storage';
+import { createId } from './utils/id';
 
 function makeId(prefix) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  return createId(prefix);
 }
 
 export default function App() {

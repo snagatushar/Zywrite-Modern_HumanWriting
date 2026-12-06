@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { DIAGRAM_PALETTE } from '../constants/styles';
 import { validateAndReadImageFile } from './ImageBlock';
+import { createId } from '../utils/id';
 
 const TOOLS = [
   { id: 'pen', label: 'Pen', icon: Pencil },
@@ -369,7 +370,7 @@ export default function DiagramBlock({
       return;
     }
 
-    const id = `el-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = createId('el');
     if (tool === 'pen' || tool === 'highlighter' || tool === 'eraser') {
       setDraftElement({
         id,

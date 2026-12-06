@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Sparkles, SplitSquareVertical } from 'lucide-react';
 import { humanizePastedText } from '../utils/humanizer';
 import { plainTextToSafeHtml } from '../utils/sanitizeHtml';
+import { createId } from '../utils/id';
 
 export default function PasteWizardModal({ isOpen, onClose, onInsertBlocks }) {
   const [rawText, setRawText] = useState('');
@@ -23,7 +24,7 @@ export default function PasteWizardModal({ isOpen, onClose, onInsertBlocks }) {
     }
 
     const newBlocks = chunks.map((chunk, idx) => ({
-      id: `blk-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+      id: createId('blk'),
       type: 'text',
       content: chunk,
       html: plainTextToSafeHtml(chunk),
