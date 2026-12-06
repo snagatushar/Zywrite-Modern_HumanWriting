@@ -9,8 +9,6 @@ const STORES = {
   META: 'meta',
 };
 
-const LS_FALLBACK_KEY = 'inknote_fallback_v1';
-
 function openDB() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -98,19 +96,6 @@ export async function loadWorkspace() {
     const clean = sanitizeWorkspaceBackup({ subjects, notes });
     return { ...clean, backend: 'indexeddb' };
   } catch {
-    try {
-      const raw = localStorage.getItem(LS_FALLBACK_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        const clean = sanitizeWorkspaceBackup(parsed);
-        return {
-          ...clean,
-          backend: 'localstorage',
-        };
-      }
-    } catch {
-      // ignore parse errors
-    }
     return { subjects: [], notes: [], backend: 'memory' };
   }
 }
@@ -123,15 +108,7 @@ export async function saveWorkspace(subjects, notes) {
     ]);
     return 'indexeddb';
   } catch {
-    try {
-      localStorage.setItem(
-        LS_FALLBACK_KEY,
-        JSON.stringify({ subjects, notes, updatedAt: Date.now() })
-      );
-      return 'localstorage';
-    } catch {
-      return 'memory';
-    }
+    return 'memory';
   }
 }
 
@@ -178,13 +155,21 @@ export async function verifyFolderPermission(handle, requestIfNeeded = false) {
   }
 }
 
+const FORBIDDEN_FILENAME_CHARS = new Set(['<', '>', ':', '"', '/', '\\', '|', '?', '*']);
+
 function sanitizeFileName(name) {
-  const cleaned = (name || 'Untitled')
-    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
-    .replace(/^\.+/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned.slice(0, 60) || 'Untitled';
+  const raw = String(name || 'Untitled');
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    const code = raw.charCodeAt(i);
+    out += code < 32 || FORBIDDEN_FILENAME_CHARS.has(ch) ? '_' : ch;
+  }
+  while (out.startsWith('.')) {
+    out = out.slice(1);
+  }
+  const normalized = out.replace(/[ \t\r\n]+/g, ' ').trim();
+  return normalized.slice(0, 60) || 'Untitled';
 }
 
 function noteToReadableMarkdown(note, subjectName) {
@@ -271,10 +256,31 @@ export async function syncAllToLocalFolder(dirHandle, subjects, notes) {
   return { syncedNotes: notes.length, syncedSubjects: subjects.length, at: Date.now() };
 }
 
-const SAFE_IMAGE_DATA_URL_RE =
-  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const ALLOWED_IMAGE_PREFIXES = new Set([
+  'data:image/png',
+  'data:image/jpeg',
+  'data:image/jpg',
+  'data:image/webp',
+  'data:image/gif',
+]);
 const SAFE_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
 const MAX_IMAGE_DATA_URL_LEN = 7 * 1024 * 1024; // ~5MB binary
+
+function isBase64String(str) {
+  if (!str) return false;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    const valid =
+      (c >= 65 && c <= 90) || // A-Z
+      (c >= 97 && c <= 122) || // a-z
+      (c >= 48 && c <= 57) || // 0-9
+      c === 43 || // +
+      c === 47 || // /
+      c === 61; // =
+    if (!valid) return false;
+  }
+  return true;
+}
 
 function safeStr(val, maxLen = 500, fallback = '') {
   if (typeof val !== 'string') return fallback;
@@ -328,14 +334,15 @@ function sanitizeDiagramElement(el) {
 }
 
 function sanitizeImageDataUrl(val) {
-  if (
-    typeof val === 'string' &&
-    val.length <= MAX_IMAGE_DATA_URL_LEN &&
-    SAFE_IMAGE_DATA_URL_RE.test(val)
-  ) {
-    return val;
+  if (typeof val !== 'string' || val.length > MAX_IMAGE_DATA_URL_LEN) {
+    return null;
   }
-  return null;
+  const markerIdx = val.indexOf(';base64,');
+  if (markerIdx === -1) return null;
+  const prefix = val.slice(0, markerIdx).toLowerCase();
+  if (!ALLOWED_IMAGE_PREFIXES.has(prefix)) return null;
+  const payload = val.slice(markerIdx + 8);
+  return isBase64String(payload) ? val : null;
 }
 
 function sanitizeBlock(blk) {

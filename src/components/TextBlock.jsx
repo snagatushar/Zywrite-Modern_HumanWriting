@@ -6,6 +6,7 @@ import {
   sanitizeRichHtml,
   plainTextToSafeHtml,
   htmlToPlainText,
+  buildSafeDomFragment,
 } from '../utils/sanitizeHtml';
 import { validateAndReadImageFile } from './ImageBlock';
 
@@ -45,7 +46,7 @@ export default function TextBlock({
     Math.ceil(computedSize * 1.28)
   );
 
-  // Initialize or externally sync innerHTML without disrupting active typing cursor
+  // Initialize or externally sync DOM nodes safely without setting innerHTML
   useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
@@ -55,12 +56,12 @@ export default function TextBlock({
       : plainTextToSafeHtml(block.content || '');
 
     const syncChanged = (block.syncToken || 0) !== lastSyncTokenRef.current;
-    if (lastHtmlRef.current === '' && el.innerHTML === '') {
-      el.innerHTML = initialHtml;
+    if (lastHtmlRef.current === '' && el.childNodes.length === 0) {
+      el.replaceChildren(buildSafeDomFragment(initialHtml));
       lastHtmlRef.current = el.innerHTML;
       lastSyncTokenRef.current = block.syncToken || 0;
     } else if (syncChanged) {
-      el.innerHTML = initialHtml;
+      el.replaceChildren(buildSafeDomFragment(initialHtml));
       lastHtmlRef.current = el.innerHTML;
       lastSyncTokenRef.current = block.syncToken || 0;
     }
@@ -298,8 +299,8 @@ export default function TextBlock({
     const cleaned = humanizePastedText(currentPlain);
     const nextHtml = plainTextToSafeHtml(cleaned);
     if (el) {
-      el.innerHTML = nextHtml;
-      lastHtmlRef.current = nextHtml;
+      el.replaceChildren(buildSafeDomFragment(nextHtml));
+      lastHtmlRef.current = el.innerHTML;
     }
     onChange({
       ...block,
