@@ -8,6 +8,7 @@ import {
   Table2,
   StickyNote,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { HANDWRITING_FONTS, HIGHLIGHT_COLORS } from '../constants/styles';
 
@@ -219,6 +220,17 @@ export default function FormatDock({
           >
             <Sparkles size={13} />
             <span>Clean Paste</span>
+          </button>
+          <button
+            type="button"
+            className="dock-action-btn danger"
+            disabled={disabled}
+            title="Delete active paragraph block"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => actions?.deleteBlock?.()}
+          >
+            <Trash2 size={13} />
+            <span>Delete Text</span>
           </button>
         </div>
       </div>

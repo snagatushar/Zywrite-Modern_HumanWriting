@@ -12,9 +12,9 @@ import {
 import { getHumanMicroStyle } from '../utils/humanizer';
 
 const SIZE_OPTIONS = [
-  { id: 'sm', label: 'S (40%)', width: '40%' },
-  { id: 'md', label: 'M (65%)', width: '65%' },
-  { id: 'lg', label: 'L (85%)', width: '85%' },
+  { id: 'sm', label: 'S', width: '38%' },
+  { id: 'md', label: 'M', width: '62%' },
+  { id: 'lg', label: 'L', width: '84%' },
   { id: 'full', label: 'Full', width: '100%' },
 ];
 
@@ -61,7 +61,7 @@ export default function ImageBlock({
   const [dragActive, setDragActive] = useState(false);
 
   const sizeKey = block.size || 'md';
-  const align = block.align || 'center';
+  const align = block.align || 'left';
   const sizeMeta = SIZE_OPTIONS.find((s) => s.id === sizeKey) || SIZE_OPTIONS[1];
   const microStyle = getHumanMicroStyle(block.id, humanize);
 
@@ -75,7 +75,7 @@ export default function ImageBlock({
 
   return (
     <div
-      className={`note-image-card ${dragActive ? 'drag-over' : ''}`}
+      className={`note-image-bare ${!block.src ? 'is-empty' : ''} ${dragActive ? 'drag-over' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragActive(true);
@@ -88,139 +88,144 @@ export default function ImageBlock({
         if (file) handleFile(file);
       }}
     >
-      <div className="image-toolbar no-print">
-        <button
-          type="button"
-          className="diag-btn"
-          onClick={() => fileInputRef.current?.click()}
-          title={block.src ? 'Replace image' : 'Choose image from PC'}
-        >
-          {block.src ? <RefreshCw size={13} /> : <ImagePlus size={13} />}
-          <span>{block.src ? 'Replace' : 'Upload Image'}</span>
-        </button>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = '';
-            if (f) handleFile(f);
-          }}
-        />
-
-        <div className="diagram-divider" />
-
-        <div className="diagram-tool-group" title="Image size">
-          {SIZE_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              className={`diag-btn ${sizeKey === opt.id ? 'active' : ''}`}
-              onClick={() => onChange({ ...block, size: opt.id })}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="diagram-divider" />
-
-        <div className="diagram-tool-group" title="Image alignment">
-          <button
-            type="button"
-            className={`diag-btn ${align === 'left' ? 'active' : ''}`}
-            onClick={() => onChange({ ...block, align: 'left' })}
-            title="Align left"
-          >
-            <AlignLeft size={13} />
-          </button>
-          <button
-            type="button"
-            className={`diag-btn ${align === 'center' ? 'active' : ''}`}
-            onClick={() => onChange({ ...block, align: 'center' })}
-            title="Align center"
-          >
-            <AlignCenter size={13} />
-          </button>
-          <button
-            type="button"
-            className={`diag-btn ${align === 'right' ? 'active' : ''}`}
-            onClick={() => onChange({ ...block, align: 'right' })}
-            title="Align right"
-          >
-            <AlignRight size={13} />
-          </button>
-        </div>
-
-        <div className="diagram-spacer" />
-
-        <button
-          type="button"
-          className="diag-btn"
-          disabled={isFirst}
-          onClick={onMoveUp}
-          title="Move image up"
-        >
-          <ChevronUp size={14} />
-        </button>
-        <button
-          type="button"
-          className="diag-btn"
-          disabled={isLast}
-          onClick={onMoveDown}
-          title="Move image down"
-        >
-          <ChevronDown size={14} />
-        </button>
-        <button
-          type="button"
-          className="diag-btn danger"
-          onClick={onDelete}
-          title="Delete image block"
-        >
-          <Trash2 size={14} />
-        </button>
-      </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) handleFile(f);
+        }}
+      />
 
       {!block.src ? (
-        <div
-          className="image-drop-placeholder no-print"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <ImagePlus size={26} className="accent-icon" />
-          <div className="drop-title">Click to choose an image, or drag &amp; drop here</div>
-          <div className="drop-sub">
-            Supports PNG, JPG, WebP, GIF (max 5 MB) · Or paste screenshots directly with Ctrl+V
+        <div className="image-empty-box no-print">
+          <div className="image-empty-top">
+            <span className="image-empty-label">Add Image</span>
+            <button
+              type="button"
+              className="diag-btn danger"
+              onClick={onDelete}
+              title="Remove image slot"
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+          <div
+            className="image-drop-placeholder"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <ImagePlus size={24} className="accent-icon" />
+            <div className="drop-title">Click to choose an image, or drag &amp; drop here</div>
+            <div className="drop-sub">
+              PNG, JPG, WebP, GIF (max 5 MB) · Tip: Paste screenshots directly with Ctrl+V
+            </div>
           </div>
         </div>
       ) : (
-        <div
-          className={`image-stage align-${align}`}
-          style={microStyle}
-        >
-          <div className="image-frame" style={{ width: sizeMeta.width }}>
-            <div className="image-tape left" />
-            <div className="image-tape right" />
+        <>
+          <div className="image-float-toolbar no-print">
+            <button
+              type="button"
+              className="diag-btn"
+              onClick={() => fileInputRef.current?.click()}
+              title="Replace image"
+            >
+              <RefreshCw size={12} />
+            </button>
+
+            <div className="diagram-divider" />
+
+            {SIZE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`diag-btn ${sizeKey === opt.id ? 'active' : ''}`}
+                onClick={() => onChange({ ...block, size: opt.id })}
+                title={`Width ${opt.width}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+
+            <div className="diagram-divider" />
+
+            <button
+              type="button"
+              className={`diag-btn ${align === 'left' ? 'active' : ''}`}
+              onClick={() => onChange({ ...block, align: 'left' })}
+              title="Align left"
+            >
+              <AlignLeft size={12} />
+            </button>
+            <button
+              type="button"
+              className={`diag-btn ${align === 'center' ? 'active' : ''}`}
+              onClick={() => onChange({ ...block, align: 'center' })}
+              title="Align center"
+            >
+              <AlignCenter size={12} />
+            </button>
+            <button
+              type="button"
+              className={`diag-btn ${align === 'right' ? 'active' : ''}`}
+              onClick={() => onChange({ ...block, align: 'right' })}
+              title="Align right"
+            >
+              <AlignRight size={12} />
+            </button>
+
+            <div className="diagram-divider" />
+
+            <button
+              type="button"
+              className="diag-btn"
+              disabled={isFirst}
+              onClick={onMoveUp}
+              title="Move image up"
+            >
+              <ChevronUp size={13} />
+            </button>
+            <button
+              type="button"
+              className="diag-btn"
+              disabled={isLast}
+              onClick={onMoveDown}
+              title="Move image down"
+            >
+              <ChevronDown size={13} />
+            </button>
+            <button
+              type="button"
+              className="diag-btn danger"
+              onClick={onDelete}
+              title="Delete image"
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+
+          <div className={`image-stage-bare align-${align}`}>
             <img
               src={block.src}
-              alt={block.caption || 'Note attachment'}
-              className="note-attached-img"
+              alt={block.caption || 'Note image'}
+              className="note-attached-img-bare"
+              style={{ width: sizeMeta.width, ...microStyle }}
             />
           </div>
-        </div>
-      )}
 
-      <input
-        type="text"
-        className="diagram-caption-input"
-        style={{ fontFamily, color: inkHex }}
-        placeholder="Add image caption (e.g. Fig 2. Lab Setup Photo)..."
-        value={block.caption || ''}
-        onChange={(e) => onChange({ ...block, caption: e.target.value })}
-      />
+          <input
+            type="text"
+            className={`image-caption-bare ${block.caption ? 'has-caption' : 'no-print'}`}
+            style={{ fontFamily, color: inkHex }}
+            placeholder="Optional caption..."
+            value={block.caption || ''}
+            onChange={(e) => onChange({ ...block, caption: e.target.value })}
+          />
+        </>
+      )}
     </div>
   );
 }

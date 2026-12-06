@@ -254,6 +254,7 @@ export default function App() {
       insertTableAfter: () => invoke('insertTableAfter'),
       insertStickyAfter: () => invoke('insertStickyAfter'),
       cleanPasted: () => invoke('cleanPasted'),
+      deleteBlock: () => invoke('deleteBlock'),
     };
   }, [effectiveTextBlock]);
 
@@ -378,7 +379,13 @@ export default function App() {
     updateActiveNote((note) => {
       const filtered = (note.blocks || []).filter((b) => b.id !== blockId);
       if (filtered.length === 0) {
-        filtered.push({ id: makeId('blk'), type: 'text', content: '' });
+        filtered.push({
+          id: makeId('blk'),
+          type: 'text',
+          content: '',
+          html: '',
+          syncToken: Date.now(),
+        });
       }
       return { ...note, blocks: filtered };
     });
@@ -453,7 +460,7 @@ export default function App() {
       type: 'image',
       src: initialSrc,
       size: 'md',
-      align: 'center',
+      align: 'left',
       caption: '',
     });
   };
@@ -938,7 +945,7 @@ export default function App() {
                       onMoveDown={() => handleMoveBlock(index, 1)}
                       isFirst={isFirst}
                       isLast={isLast}
-                      canDelete={textCount > 1 || arr.length > 1}
+                      canDelete={true}
                     />
                   );
                 })}

@@ -310,6 +310,7 @@ export default function TextBlock({
       insertTableAfter: () => onInsertTableAfter(block.id),
       insertStickyAfter: () => onInsertStickyAfter(block.id),
       cleanPasted,
+      deleteBlock: onDelete,
     });
     return () => registerActions(block.id, null);
   });

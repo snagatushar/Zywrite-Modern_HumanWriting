@@ -2338,10 +2338,16 @@ textarea {
 .block-mini-reorder {
   position: absolute;
   top: 2px;
-  right: -34px;
+  right: -36px;
+  z-index: 12;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 2px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
   opacity: 0;
   transition: opacity 0.15s;
 }
@@ -2520,6 +2526,12 @@ textarea {
   font-weight: 600;
 }
 
+.dock-action-btn.danger:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #dc2626;
+}
+
 /* On narrower viewports (< 1120px), dock turns into a sleek compact bottom bar */
 @media (max-width: 1119px) {
   .workspace-scroll.has-format-dock {
@@ -2567,35 +2579,71 @@ textarea {
 }
 
 
-/* Image Attachment Block */
-.note-image-card {
-  background: rgba(255, 255, 255, 0.84);
+/* Bare Image Attachment (No Clunky Container) */
+.note-image-bare {
+  position: relative;
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+}
+
+.note-image-bare.drag-over {
+  outline: 2px dashed #2563eb;
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.image-empty-box {
+  background: rgba(255, 255, 255, 0.88);
   border: 1.5px dashed #cbd5e1;
   border-radius: 10px;
-  padding: 8px 10px 10px;
-  transition: border-color 0.15s, background 0.15s;
+  padding: 10px;
 }
 
-.note-image-card.drag-over {
-  border-color: #2563eb;
-  background: rgba(239, 246, 255, 0.9);
-}
-
-.image-toolbar {
+.image-empty-top {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-bottom: 8px;
+  justify-content: space-between;
   margin-bottom: 8px;
-  border-bottom: 1px solid #e2e8f0;
+}
+
+.image-empty-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.image-float-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 8px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(6px);
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 4px 6px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.note-image-bare:hover .image-float-toolbar,
+.note-image-bare:focus-within .image-float-toolbar {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .image-drop-placeholder {
   border: 1.5px dashed #93c5fd;
   border-radius: 8px;
   background: #f8fafc;
-  padding: 28px 16px;
+  padding: 24px 16px;
   text-align: center;
   cursor: pointer;
   display: flex;
@@ -2619,67 +2667,50 @@ textarea {
   color: #64748b;
 }
 
-.image-stage {
+.image-stage-bare {
   display: flex;
-  padding: 8px 4px 4px;
 }
 
-.image-stage.align-left {
+.image-stage-bare.align-left {
   justify-content: flex-start;
 }
 
-.image-stage.align-center {
+.image-stage-bare.align-center {
   justify-content: center;
 }
 
-.image-stage.align-right {
+.image-stage-bare.align-right {
   justify-content: flex-end;
 }
 
-.image-frame {
-  position: relative;
-  background: #fff;
-  padding: 6px;
-  border: 1px solid #e2e8f0;
-  border-radius: 4px;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
-}
-
-.image-tape {
-  position: absolute;
-  top: -7px;
-  width: 46px;
-  height: 14px;
-  background: rgba(254, 240, 138, 0.72);
-  border: 1px solid rgba(202, 138, 4, 0.25);
-  z-index: 2;
-}
-
-.image-tape.left {
-  left: 12px;
-  transform: rotate(-12deg);
-}
-
-.image-tape.right {
-  right: 12px;
-  transform: rotate(12deg);
-}
-
-.note-attached-img {
+.note-attached-img-bare {
   display: block;
-  width: 100%;
   height: auto;
-  max-height: 520px;
+  max-height: 560px;
   object-fit: contain;
-  border-radius: 2px;
+  border-radius: 4px;
+}
+
+.image-caption-bare {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  margin-top: 4px;
+  outline: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.image-caption-bare.has-caption,
+.note-image-bare:hover .image-caption-bare,
+.image-caption-bare:focus {
+  opacity: 1;
 }
 
 @media print {
-  .note-image-card {
+  .note-image-bare {
     break-inside: avoid;
-    border: none;
-    background: transparent;
-    padding: 4px 0;
   }
 }
 
