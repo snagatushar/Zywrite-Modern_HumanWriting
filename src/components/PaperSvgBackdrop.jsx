@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 /**
  * Renders notebook paper background (ivory sheet, red margin, grid, or dots)
@@ -6,6 +6,10 @@ import React from 'react';
  * the browser's "Background graphics" print option is unchecked.
  */
 export default function PaperSvgBackdrop({ paperId }) {
+  const uid = useId().replace(/:/g, '');
+  const gridId = `zy-grid-${uid}`;
+  const dotsId = `zy-dots-${uid}`;
+
   return (
     <svg
       className="paper-svg-backdrop"
@@ -14,7 +18,7 @@ export default function PaperSvgBackdrop({ paperId }) {
     >
       <defs>
         <pattern
-          id="zy-paper-grid"
+          id={gridId}
           width="24"
           height="24"
           patternUnits="userSpaceOnUse"
@@ -28,7 +32,7 @@ export default function PaperSvgBackdrop({ paperId }) {
           />
         </pattern>
         <pattern
-          id="zy-paper-dots"
+          id={dotsId}
           width="22"
           height="22"
           patternUnits="userSpaceOnUse"
@@ -41,11 +45,11 @@ export default function PaperSvgBackdrop({ paperId }) {
       <rect width="100%" height="100%" fill="#fdfbf7" />
 
       {paperId === 'grid' && (
-        <rect width="100%" height="100%" fill="url(#zy-paper-grid)" />
+        <rect width="100%" height="100%" fill={`url(#${gridId})`} />
       )}
 
       {paperId === 'dotted' && (
-        <rect width="100%" height="100%" fill="url(#zy-paper-dots)" />
+        <rect width="100%" height="100%" fill={`url(#${dotsId})`} />
       )}
 
       {paperId === 'ruled' && (

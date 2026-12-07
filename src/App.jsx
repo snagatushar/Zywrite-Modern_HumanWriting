@@ -9,6 +9,7 @@ import ImageBlock from './components/ImageBlock';
 import StickyBlock from './components/StickyBlock';
 import TableBlock from './components/TableBlock';
 import PaperSvgBackdrop from './components/PaperSvgBackdrop';
+import BookPrintView, { buildBookSpreads } from './components/BookPrintView';
 import PasteWizardModal from './components/PasteWizardModal';
 import StorageModal from './components/StorageModal';
 import ShortcutsModal from './components/ShortcutsModal';
@@ -52,6 +53,7 @@ export default function App() {
   const [storageModalOpen, setStorageModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [bookSpreads, setBookSpreads] = useState(null);
 
   // PC Folder Sync state
   const [folderHandle, setFolderHandle] = useState(null);
@@ -663,32 +665,42 @@ export default function App() {
 
   const handlePrintPdf = (mode = 'paginated') => {
     document.getElementById('zywrite-print-page-style')?.remove();
-    document.body.classList.remove('print-single-page');
+    document.body.classList.remove('print-single-page', 'print-book-spread');
 
     const styleEl = document.createElement('style');
     styleEl.id = 'zywrite-print-page-style';
 
-    if (mode === 'single') {
+    if (mode === 'book') {
+      const spreads = buildBookSpreads(activeNote, sheetRef.current, noteStyle);
+      setBookSpreads(spreads);
+      document.body.classList.add('print-book-spread');
+      styleEl.textContent = `@page { size: A4 landscape; margin: 8mm; }`;
+    } else if (mode === 'single') {
+      setBookSpreads(null);
       const sheetEl = sheetRef.current;
       const widthPx = Math.max(850, sheetEl?.scrollWidth || 850) + 32;
       const heightPx = Math.max(600, sheetEl?.scrollHeight || 1100) + 64;
       document.body.classList.add('print-single-page');
       styleEl.textContent = `@page { size: ${widthPx}px ${heightPx}px; margin: 12px; }`;
     } else {
+      setBookSpreads(null);
       styleEl.textContent = `@page { size: A4 portrait; margin: 10mm; }`;
     }
 
     document.head.appendChild(styleEl);
 
     const cleanup = () => {
-      document.body.classList.remove('print-single-page');
+      document.body.classList.remove('print-single-page', 'print-book-spread');
       document.getElementById('zywrite-print-page-style')?.remove();
+      setBookSpreads(null);
       window.removeEventListener('afterprint', cleanup);
     };
     window.addEventListener('afterprint', cleanup);
 
     requestAnimationFrame(() => {
-      window.print();
+      requestAnimationFrame(() => {
+        window.print();
+      });
     });
   };
 
@@ -701,6 +713,7 @@ export default function App() {
   }
 
   return (
+    <>
     <div className="app-shell">
       <Sidebar
         subjects={subjects}
@@ -1030,5 +1043,14 @@ export default function App() {
         onClose={() => setShortcutsModalOpen(false)}
       />
     </div>
+    {bookSpreads && (
+      <BookPrintView
+        spreads={bookSpreads}
+        note={activeNote}
+        subject={activeSubject}
+        noteStyle={noteStyle}
+      />
+    )}
+    </>
   );
 }

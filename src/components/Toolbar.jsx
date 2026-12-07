@@ -240,6 +240,19 @@ export default function Toolbar({
                 className="pdf-option"
                 onClick={() => {
                   setPdfMenuOpen(false);
+                  onPrintPdf('book');
+                }}
+              >
+                <span className="pdf-opt-title">Book Spread (Side-by-Side 2 Pages)</span>
+                <span className="pdf-opt-sub">
+                  Open notebook layout: Left Page | Right Page
+                </span>
+              </button>
+              <button
+                type="button"
+                className="pdf-option"
+                onClick={() => {
+                  setPdfMenuOpen(false);
                   onPrintPdf('single');
                 }}
               >

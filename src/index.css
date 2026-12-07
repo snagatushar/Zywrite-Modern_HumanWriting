@@ -2764,3 +2764,217 @@ textarea {
   font-size: 11px;
   color: #64748b;
 }
+
+
+/* Book Spread (Side-by-Side 2 Pages) Print Layout */
+.book-print-root {
+  display: none;
+}
+
+@media print {
+  body.print-book-spread .app-shell {
+    display: none !important;
+  }
+
+  body.print-book-spread .book-print-root {
+    display: block !important;
+  }
+
+  body.print-book-spread .book-print-root,
+  body.print-book-spread .book-print-root * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .book-spread-row {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    height: 700px;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    overflow: hidden;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .book-spread-row.last-spread {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .book-page {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 20px 24px 34px 72px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: #fdfbf7;
+    overflow: hidden;
+  }
+
+  .book-page.paper-grid,
+  .book-page.paper-dotted,
+  .book-page.paper-blank {
+    padding-left: 26px;
+  }
+
+  .book-page.left {
+    box-shadow: inset -10px 0 18px -12px rgba(15, 23, 42, 0.22);
+  }
+
+  .book-page.right {
+    box-shadow: inset 10px 0 18px -12px rgba(15, 23, 42, 0.22);
+  }
+
+  .book-spine-gutter {
+    width: 10px;
+    flex-shrink: 0;
+    background: linear-gradient(
+      to right,
+      rgba(100, 116, 139, 0.22),
+      rgba(226, 232, 240, 0.7),
+      rgba(100, 116, 139, 0.22)
+    );
+    border-left: 1px solid #cbd5e1;
+    border-right: 1px solid #cbd5e1;
+  }
+
+  .book-page-inner {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .book-meta-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+    font-size: 11px;
+  }
+
+  .book-subj-tag {
+    font-weight: 700;
+    color: #1e3a8a;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid #cbd5e1;
+    border-radius: 99px;
+    padding: 2px 9px;
+  }
+
+  .book-date {
+    font-size: 16px;
+  }
+
+  .book-note-title {
+    font-size: 26px;
+    font-weight: 700;
+    border-bottom: 2px dashed rgba(59, 130, 246, 0.35);
+    padding-bottom: 4px;
+    margin-bottom: 10px;
+  }
+
+  .book-running-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: #64748b;
+    border-bottom: 1px dashed #cbd5e1;
+    padding-bottom: 4px;
+    margin-bottom: 10px;
+  }
+
+  .book-page-blocks {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .book-page.paper-ruled .book-ruled-wrap {
+    margin-left: -72px;
+    margin-right: -24px;
+    padding-left: 72px;
+    padding-right: 24px;
+  }
+
+  .book-text-body {
+    min-height: auto !important;
+  }
+
+  .book-diagram-box,
+  .book-image-box {
+    text-align: center;
+  }
+
+  .book-diagram-img {
+    max-width: 100%;
+    max-height: 220px;
+    object-fit: contain;
+    border: 1px dashed #93c5fd;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.85);
+  }
+
+  .book-attached-img {
+    max-width: 100%;
+    max-height: 210px;
+    object-fit: contain;
+    border-radius: 4px;
+  }
+
+  .book-caption {
+    font-size: 15px;
+    margin-top: 2px;
+  }
+
+  .book-table-title {
+    font-size: 19px;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+
+  .book-hand-table th,
+  .book-hand-table td {
+    font-size: 16px;
+    padding: 4px 6px;
+  }
+
+  .book-sticky-box {
+    background: rgba(253, 224, 71, 0.48);
+    border-left: 4px solid #eab308;
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+
+  .book-sticky-label {
+    font-size: 17px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+
+  .book-sticky-text {
+    font-size: 16px;
+    white-space: pre-wrap;
+  }
+
+  .book-page-num {
+    position: relative;
+    z-index: 1;
+    font-size: 15px;
+    opacity: 0.75;
+    padding-top: 4px;
+  }
+
+  .book-page-num.left {
+    text-align: left;
+  }
+
+  .book-page-num.right {
+    text-align: right;
+  }
+}
