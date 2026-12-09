@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
   Plus,
   Trash2,
@@ -15,7 +15,7 @@ const TABLE_PRESETS = [
   { label: 'Term & Definition', headers: ['Term / Topic', 'Explanation'] },
 ];
 
-export default function TableBlock({
+const TableBlock = memo(function TableBlock({
   block,
   fontFamily,
   inkHex,
@@ -118,7 +118,7 @@ export default function TableBlock({
             type="button"
             className="diag-btn"
             disabled={isFirst}
-            onClick={onMoveUp}
+            onClick={() => onMoveUp(block.id, -1)}
             title="Move table up"
           >
             <ChevronUp size={14} />
@@ -127,7 +127,7 @@ export default function TableBlock({
             type="button"
             className="diag-btn"
             disabled={isLast}
-            onClick={onMoveDown}
+            onClick={() => onMoveDown(block.id, 1)}
             title="Move table down"
           >
             <ChevronDown size={14} />
@@ -135,7 +135,7 @@ export default function TableBlock({
           <button
             type="button"
             className="diag-btn danger"
-            onClick={onDelete}
+            onClick={() => onDelete(block.id)}
             title="Delete table"
           >
             <Trash2 size={14} />
@@ -223,4 +223,6 @@ export default function TableBlock({
       </div>
     </div>
   );
-}
+});
+
+export default TableBlock;

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { memo, useEffect, useRef, useState, useCallback } from 'react';
 import {
   Pencil,
   Highlighter,
@@ -278,7 +278,7 @@ function makeTemplateElements(templateKey, width, height) {
   return [];
 }
 
-export default function DiagramBlock({
+const DiagramBlock = memo(function DiagramBlock({
   block,
   fontFamily,
   onChange,
@@ -296,9 +296,12 @@ export default function DiagramBlock({
   const [color, setColor] = useState('#1d4ed8');
   const [strokeWidth, setStrokeWidth] = useState(2.5);
   const [redoStack, setRedoStack] = useState([]);
-  const [draftElement, setDraftElement] = useState(null);
+  const [hasDraft, setHasDraft] = useState(false);
   const [textPrompt, setTextPrompt] = useState(null);
   const [showTemplates, setShowTemplates] = useState(false);
+
+  const draftRef = useRef(null);
+  const rafRef = useRef(null);
 
   const elements = block.elements || [];
   const sketchy = block.sketchy !== false;
@@ -341,14 +344,28 @@ export default function DiagramBlock({
     for (const el of elements) {
       drawElement(ctx, el, sketchy, fontFamily);
     }
-    if (draftElement) {
-      drawElement(ctx, draftElement, sketchy, fontFamily);
+    if (draftRef.current) {
+      drawElement(ctx, draftRef.current, sketchy, fontFamily);
     }
-  }, [elements, draftElement, sketchy, fontFamily]);
+  }, [elements, sketchy, fontFamily]);
 
   useEffect(() => {
     redraw();
   }, [redraw, height]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const scheduleRedraw = () => {
+    if (rafRef.current) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      redraw();
+    });
+  };
 
   const getCoords = (e) => {
     const canvas = canvasRef.current;
@@ -372,47 +389,46 @@ export default function DiagramBlock({
 
     const id = createId('el');
     if (tool === 'pen' || tool === 'highlighter' || tool === 'eraser') {
-      setDraftElement({
+      draftRef.current = {
         id,
         tool,
         color,
         width: strokeWidth,
         points: [pt],
-      });
+      };
     } else {
-      setDraftElement({
+      draftRef.current = {
         id,
         tool,
         color,
         width: strokeWidth,
         start: pt,
         end: pt,
-      });
+      };
     }
+    setHasDraft(true);
+    scheduleRedraw();
   };
 
   const handlePointerMove = (e) => {
-    if (!draftElement) return;
+    const draft = draftRef.current;
+    if (!draft) return;
     const pt = getCoords(e);
-    if (draftElement.points) {
-      setDraftElement((prev) => ({
-        ...prev,
-        points: [...prev.points, pt],
-      }));
+    if (draft.points) {
+      draft.points.push(pt);
     } else {
-      setDraftElement((prev) => ({
-        ...prev,
-        end: pt,
-      }));
+      draft.end = pt;
     }
+    scheduleRedraw();
   };
 
   const commitDraft = () => {
-    if (!draftElement) return;
-    const updated = [...elements, draftElement];
-    setDraftElement(null);
+    const draft = draftRef.current;
+    if (!draft) return;
+    draftRef.current = null;
+    setHasDraft(false);
     setRedoStack([]);
-    onChange({ ...block, elements: updated });
+    onChange({ ...block, elements: [...elements, draft] });
   };
 
   const handleUndo = () => {
@@ -611,7 +627,7 @@ export default function DiagramBlock({
           className="diag-btn"
           disabled={isFirst}
           title="Move diagram up"
-          onClick={onMoveUp}
+          onClick={() => onMoveUp(block.id, -1)}
         >
           <ChevronUp size={14} />
         </button>
@@ -620,7 +636,7 @@ export default function DiagramBlock({
           className="diag-btn"
           disabled={isLast}
           title="Move diagram down"
-          onClick={onMoveDown}
+          onClick={() => onMoveDown(block.id, 1)}
         >
           <ChevronDown size={14} />
         </button>
@@ -628,7 +644,7 @@ export default function DiagramBlock({
           type="button"
           className="diag-btn danger"
           title="Delete diagram block"
-          onClick={onDelete}
+          onClick={() => onDelete(block.id)}
         >
           <Trash2 size={14} />
         </button>
@@ -655,7 +671,7 @@ export default function DiagramBlock({
           onTouchEnd={commitDraft}
         />
 
-        {elements.length === 0 && !block.backgroundImage && !draftElement && (
+        {elements.length === 0 && !block.backgroundImage && !hasDraft && (
           <div className="diagram-empty-hint no-print">
             Draw freely with Pen / Arrows / Boxes, or pick a Template above
           </div>
@@ -696,4 +712,6 @@ export default function DiagramBlock({
       />
     </div>
   );
-}
+});
+
+export default DiagramBlock;

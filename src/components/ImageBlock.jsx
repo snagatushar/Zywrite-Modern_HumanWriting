@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { memo, useRef, useState } from 'react';
 import {
   ImagePlus,
   Trash2,
@@ -45,7 +45,7 @@ export function validateAndReadImageFile(file, onSuccess, onError) {
   reader.readAsDataURL(file);
 }
 
-export default function ImageBlock({
+const ImageBlock = memo(function ImageBlock({
   block,
   fontFamily,
   inkHex,
@@ -107,7 +107,7 @@ export default function ImageBlock({
             <button
               type="button"
               className="diag-btn danger"
-              onClick={onDelete}
+              onClick={() => onDelete(block.id)}
               title="Remove image slot"
             >
               <Trash2 size={14} />
@@ -183,7 +183,7 @@ export default function ImageBlock({
               type="button"
               className="diag-btn"
               disabled={isFirst}
-              onClick={onMoveUp}
+              onClick={() => onMoveUp(block.id, -1)}
               title="Move image up"
             >
               <ChevronUp size={13} />
@@ -192,7 +192,7 @@ export default function ImageBlock({
               type="button"
               className="diag-btn"
               disabled={isLast}
-              onClick={onMoveDown}
+              onClick={() => onMoveDown(block.id, 1)}
               title="Move image down"
             >
               <ChevronDown size={13} />
@@ -200,7 +200,7 @@ export default function ImageBlock({
             <button
               type="button"
               className="diag-btn danger"
-              onClick={onDelete}
+              onClick={() => onDelete(block.id)}
               title="Delete image"
             >
               <Trash2 size={13} />
@@ -228,4 +228,6 @@ export default function ImageBlock({
       )}
     </div>
   );
-}
+});
+
+export default ImageBlock;

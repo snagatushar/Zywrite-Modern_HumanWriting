@@ -112,6 +112,46 @@ export async function saveWorkspace(subjects, notes) {
   }
 }
 
+export async function saveSingleNote(note) {
+  if (!note || !note.id) return 'memory';
+  try {
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORES.NOTES, 'readwrite');
+      tx.objectStore(STORES.NOTES).put(note);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return 'indexeddb';
+  } catch {
+    return 'memory';
+  }
+}
+
+export async function deleteSingleNote(noteId) {
+  if (!noteId) return;
+  try {
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORES.NOTES, 'readwrite');
+      tx.objectStore(STORES.NOTES).delete(noteId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function saveSubjectsList(subjects) {
+  try {
+    await replaceStoreItems(STORES.SUBJECTS, subjects);
+    return 'indexeddb';
+  } catch {
+    return 'memory';
+  }
+}
+
 // ==========================================
 // Native PC Folder Sync (File System Access API)
 // ==========================================

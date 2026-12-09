@@ -23,6 +23,9 @@ import { STARTER_NOTES, STARTER_SUBJECTS } from './constants/starterData';
 import {
   loadWorkspace,
   saveWorkspace,
+  saveSingleNote,
+  deleteSingleNote,
+  saveSubjectsList,
   getMetaValue,
   setMetaValue,
   pickLocalFolder,
@@ -66,6 +69,9 @@ export default function App() {
 
   const saveTimerRef = useRef(null);
   const folderSyncTimerRef = useRef(null);
+  const dirtyNoteIdsRef = useRef(new Set());
+  const subjectsDirtyRef = useRef(false);
+  const fullSaveRef = useRef(false);
   const blockActionsRef = useRef({});
   const sheetRef = useRef(null);
   const [focusedBlockId, setFocusedBlockId] = useState(null);
@@ -199,16 +205,46 @@ export default function App() {
     if (activeNoteId) setMetaValue('activeNoteId', activeNoteId);
   }, [activeSubjectId, activeNoteId, loaded]);
 
-  // Auto-save to IndexedDB + optional PC Folder
+  // Incremental Auto-save to IndexedDB + optional PC Folder
   useEffect(() => {
     if (!loaded) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(async () => {
-      const backend = await saveWorkspace(subjects, notes);
-      setStorageBackend(backend);
-    }, 250);
 
-    if (folderHandle && !folderNeedsPermission) {
+    const hasPending =
+      fullSaveRef.current ||
+      subjectsDirtyRef.current ||
+      dirtyNoteIdsRef.current.size > 0;
+
+    if (hasPending) {
+      saveTimerRef.current = setTimeout(async () => {
+        if (fullSaveRef.current) {
+          fullSaveRef.current = false;
+          subjectsDirtyRef.current = false;
+          dirtyNoteIdsRef.current.clear();
+          const backend = await saveWorkspace(subjects, notes);
+          setStorageBackend(backend);
+          return;
+        }
+
+        let backend = storageBackend;
+        if (subjectsDirtyRef.current) {
+          subjectsDirtyRef.current = false;
+          backend = await saveSubjectsList(subjects);
+        }
+
+        const dirtyIds = Array.from(dirtyNoteIdsRef.current);
+        dirtyNoteIdsRef.current.clear();
+        for (const id of dirtyIds) {
+          const target = notes.find((n) => n.id === id);
+          if (target) {
+            backend = await saveSingleNote(target);
+          }
+        }
+        setStorageBackend(backend);
+      }, 750);
+    }
+
+    if (folderHandle && !folderNeedsPermission && hasPending) {
       if (folderSyncTimerRef.current) clearTimeout(folderSyncTimerRef.current);
       folderSyncTimerRef.current = setTimeout(async () => {
         try {
@@ -217,13 +253,14 @@ export default function App() {
         } catch {
           setFolderNeedsPermission(true);
         }
-      }, 1400);
+      }, 4000);
     }
 
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       if (folderSyncTimerRef.current) clearTimeout(folderSyncTimerRef.current);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjects, notes, loaded, folderHandle, folderNeedsPermission]);
 
   const activeSubject = subjects.find((s) => s.id === activeSubjectId) || subjects[0];
@@ -264,6 +301,7 @@ export default function App() {
   const updateActiveNote = useCallback(
     (updater) => {
       if (!activeNoteId) return;
+      dirtyNoteIdsRef.current.add(activeNoteId);
       setNotes((prev) =>
         prev.map((n) => {
           if (n.id !== activeNoteId) return n;
@@ -307,6 +345,8 @@ export default function App() {
         },
       ],
     };
+    subjectsDirtyRef.current = true;
+    dirtyNoteIdsRef.current.add(firstNote.id);
     setSubjects((prev) => [...prev, newSub]);
     setNotes((prev) => [firstNote, ...prev]);
     setActiveSubjectId(newSub.id);
@@ -324,6 +364,7 @@ export default function App() {
     }
     const remainingSubs = subjects.filter((s) => s.id !== subjId);
     const remainingNotes = notes.filter((n) => n.subjectId !== subjId);
+    fullSaveRef.current = true;
     setSubjects(remainingSubs);
     setNotes(remainingNotes);
     if (activeSubjectId === subjId) {
@@ -352,15 +393,16 @@ export default function App() {
         },
       ],
     };
+    dirtyNoteIdsRef.current.add(newNote.id);
     setNotes((prev) => [newNote, ...prev]);
     setActiveNoteId(newNote.id);
-    setReadOnlyPreview(false);
   };
 
   const handleDeleteNote = (noteId) => {
     const target = notes.find((n) => n.id === noteId);
     if (!window.confirm(`Delete note "${target?.title || 'Untitled'}"?`)) return;
     const remaining = notes.filter((n) => n.id !== noteId);
+    deleteSingleNote(noteId);
     setNotes(remaining);
     if (activeNoteId === noteId) {
       const next = remaining.find((n) => n.subjectId === activeSubjectId);
@@ -368,140 +410,166 @@ export default function App() {
     }
   };
 
-  // Block operations
-  const handleUpdateBlock = (updatedBlock) => {
-    updateActiveNote((note) => ({
-      ...note,
-      blocks: (note.blocks || []).map((b) =>
-        b.id === updatedBlock.id ? updatedBlock : b
-      ),
-    }));
-  };
+  // Block operations (memoized for React.memo block isolation)
+  const handleUpdateBlock = useCallback(
+    (updatedBlock) => {
+      updateActiveNote((note) => ({
+        ...note,
+        blocks: (note.blocks || []).map((b) =>
+          b.id === updatedBlock.id ? updatedBlock : b
+        ),
+      }));
+    },
+    [updateActiveNote]
+  );
 
-  const handleDeleteBlock = (blockId) => {
-    updateActiveNote((note) => {
-      const filtered = (note.blocks || []).filter((b) => b.id !== blockId);
-      if (filtered.length === 0) {
-        filtered.push({
-          id: makeId('blk'),
-          type: 'text',
-          content: '',
-          html: '',
-          syncToken: Date.now(),
-        });
-      }
-      return { ...note, blocks: filtered };
-    });
-  };
-
-  const handleMoveBlock = (index, direction) => {
-    updateActiveNote((note) => {
-      const arr = [...(note.blocks || [])];
-      const targetIdx = index + direction;
-      if (targetIdx < 0 || targetIdx >= arr.length) return note;
-      const [item] = arr.splice(index, 1);
-      arr.splice(targetIdx, 0, item);
-      return { ...note, blocks: arr };
-    });
-  };
-
-  const insertBlockAtTextCursor = (blockId, splitData, insertedBlock) => {
-    updateActiveNote((note) => {
-      const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
-      if (idx === -1) return note;
-      const target = note.blocks[idx];
-
-      const nextBlocks = [...note.blocks];
-      if (splitData && splitData.afterText?.trim()) {
-        const afterBlock = {
-          id: makeId('blk'),
-          type: 'text',
-          fontId: target.fontId || null,
-          fontSize: target.fontSize || null,
-          content: splitData.afterText,
-          html: splitData.afterHtml,
-          syncToken: Date.now(),
-        };
-        nextBlocks.splice(
-          idx,
-          1,
-          {
-            ...target,
-            content: splitData.beforeText,
-            html: splitData.beforeHtml,
-            syncToken: Date.now() + 1,
-          },
-          insertedBlock,
-          afterBlock
-        );
-      } else {
-        const inserts = [insertedBlock];
-        if (idx === nextBlocks.length - 1) {
-          inserts.push({ id: makeId('blk'), type: 'text', content: '', html: '' });
+  const handleDeleteBlock = useCallback(
+    (blockId) => {
+      updateActiveNote((note) => {
+        const filtered = (note.blocks || []).filter((b) => b.id !== blockId);
+        if (filtered.length === 0) {
+          filtered.push({
+            id: makeId('blk'),
+            type: 'text',
+            content: '',
+            html: '',
+            syncToken: Date.now(),
+          });
         }
-        nextBlocks.splice(idx + 1, 0, ...inserts);
-      }
+        return { ...note, blocks: filtered };
+      });
+    },
+    [updateActiveNote]
+  );
 
-      return { ...note, blocks: nextBlocks };
-    });
-  };
+  const handleMoveBlock = useCallback(
+    (blockId, direction) => {
+      updateActiveNote((note) => {
+        const arr = [...(note.blocks || [])];
+        const index = arr.findIndex((b) => b.id === blockId);
+        if (index === -1) return note;
+        const targetIdx = index + direction;
+        if (targetIdx < 0 || targetIdx >= arr.length) return note;
+        const [item] = arr.splice(index, 1);
+        arr.splice(targetIdx, 0, item);
+        return { ...note, blocks: arr };
+      });
+    },
+    [updateActiveNote]
+  );
 
-  const handleInsertDiagramAtCursor = (blockId, splitData) => {
-    insertBlockAtTextCursor(blockId, splitData, {
-      id: makeId('diag'),
-      type: 'diagram',
-      height: 270,
-      caption: '',
-      sketchy: true,
-      elements: [],
-    });
-  };
+  const insertBlockAtTextCursor = useCallback(
+    (blockId, splitData, insertedBlock) => {
+      updateActiveNote((note) => {
+        const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
+        if (idx === -1) return note;
+        const target = note.blocks[idx];
 
-  const handleInsertImageAtCursor = (blockId, splitData, initialSrc = null) => {
-    insertBlockAtTextCursor(blockId, splitData, {
-      id: makeId('img'),
-      type: 'image',
-      src: initialSrc,
-      size: 'md',
-      align: 'left',
-      caption: '',
-    });
-  };
+        const nextBlocks = [...note.blocks];
+        if (splitData && splitData.afterText?.trim()) {
+          const afterBlock = {
+            id: makeId('blk'),
+            type: 'text',
+            fontId: target.fontId || null,
+            fontSize: target.fontSize || null,
+            content: splitData.afterText,
+            html: splitData.afterHtml,
+            syncToken: Date.now(),
+          };
+          nextBlocks.splice(
+            idx,
+            1,
+            {
+              ...target,
+              content: splitData.beforeText,
+              html: splitData.beforeHtml,
+              syncToken: Date.now() + 1,
+            },
+            insertedBlock,
+            afterBlock
+          );
+        } else {
+          const inserts = [insertedBlock];
+          if (idx === nextBlocks.length - 1) {
+            inserts.push({ id: makeId('blk'), type: 'text', content: '', html: '' });
+          }
+          nextBlocks.splice(idx + 1, 0, ...inserts);
+        }
 
-  const handleInsertStickyAfter = (blockId) => {
-    updateActiveNote((note) => {
-      const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
-      const sticky = {
-        id: makeId('sticky'),
-        type: 'sticky',
-        color: 'yellow',
-        label: 'Key Point',
-        content: '',
-      };
-      const next = [...(note.blocks || [])];
-      next.splice(idx + 1, 0, sticky);
-      return { ...note, blocks: next };
-    });
-  };
+        return { ...note, blocks: nextBlocks };
+      });
+    },
+    [updateActiveNote]
+  );
 
-  const handleInsertTableAfter = (blockId) => {
-    updateActiveNote((note) => {
-      const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
-      const tbl = {
-        id: makeId('tbl'),
-        type: 'table',
-        title: 'Advantages vs Disadvantages',
-        headers: ['Advantages', 'Disadvantages'],
-        rows: [
-          ['', ''],
-          ['', ''],
-        ],
-      };
-      const next = [...(note.blocks || [])];
-      next.splice(idx + 1, 0, tbl);
-      return { ...note, blocks: next };
-    });
-  };
+  const handleInsertDiagramAtCursor = useCallback(
+    (blockId, splitData) => {
+      insertBlockAtTextCursor(blockId, splitData, {
+        id: makeId('diag'),
+        type: 'diagram',
+        height: 270,
+        caption: '',
+        sketchy: true,
+        elements: [],
+      });
+    },
+    [insertBlockAtTextCursor]
+  );
+
+  const handleInsertImageAtCursor = useCallback(
+    (blockId, splitData, initialSrc = null) => {
+      insertBlockAtTextCursor(blockId, splitData, {
+        id: makeId('img'),
+        type: 'image',
+        src: initialSrc,
+        size: 'md',
+        align: 'left',
+        caption: '',
+      });
+    },
+    [insertBlockAtTextCursor]
+  );
+
+  const handleInsertStickyAfter = useCallback(
+    (blockId) => {
+      updateActiveNote((note) => {
+        const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
+        const sticky = {
+          id: makeId('sticky'),
+          type: 'sticky',
+          color: 'yellow',
+          label: 'Key Point',
+          content: '',
+        };
+        const next = [...(note.blocks || [])];
+        next.splice(idx + 1, 0, sticky);
+        return { ...note, blocks: next };
+      });
+    },
+    [updateActiveNote]
+  );
+
+  const handleInsertTableAfter = useCallback(
+    (blockId) => {
+      updateActiveNote((note) => {
+        const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
+        const tbl = {
+          id: makeId('tbl'),
+          type: 'table',
+          title: 'Advantages vs Disadvantages',
+          headers: ['Advantages', 'Disadvantages'],
+          rows: [
+            ['', ''],
+            ['', ''],
+          ],
+        };
+        const next = [...(note.blocks || [])];
+        next.splice(idx + 1, 0, tbl);
+        return { ...note, blocks: next };
+      });
+    },
+    [updateActiveNote]
+  );
 
   const handleAppendBlock = (type) => {
     if (!activeNote) return;
@@ -613,6 +681,7 @@ export default function App() {
     if (!folderHandle) return;
     try {
       const data = await importFromLocalFolder(folderHandle);
+      fullSaveRef.current = true;
       setSubjects(data.subjects);
       setNotes(data.notes);
       setActiveSubjectId(data.subjects[0]?.id || null);
@@ -642,6 +711,7 @@ export default function App() {
       try {
         const parsed = JSON.parse(reader.result);
         const clean = sanitizeWorkspaceBackup(parsed);
+        fullSaveRef.current = true;
         setSubjects(clean.subjects);
         setNotes(clean.notes);
         setActiveSubjectId(clean.subjects[0]?.id || null);
@@ -874,9 +944,9 @@ export default function App() {
                         block={block}
                         fontFamily={fontMeta.family}
                         onChange={handleUpdateBlock}
-                        onDelete={() => handleDeleteBlock(block.id)}
-                        onMoveUp={() => handleMoveBlock(index, -1)}
-                        onMoveDown={() => handleMoveBlock(index, 1)}
+                        onDelete={handleDeleteBlock}
+                        onMoveUp={handleMoveBlock}
+                        onMoveDown={handleMoveBlock}
                         isFirst={isFirst}
                         isLast={isLast}
                       />
@@ -891,9 +961,9 @@ export default function App() {
                         fontFamily={fontMeta.family}
                         humanize={noteStyle.humanize}
                         onChange={handleUpdateBlock}
-                        onDelete={() => handleDeleteBlock(block.id)}
-                        onMoveUp={() => handleMoveBlock(index, -1)}
-                        onMoveDown={() => handleMoveBlock(index, 1)}
+                        onDelete={handleDeleteBlock}
+                        onMoveUp={handleMoveBlock}
+                        onMoveDown={handleMoveBlock}
                         isFirst={isFirst}
                         isLast={isLast}
                       />
@@ -909,9 +979,9 @@ export default function App() {
                         inkHex={inkMeta.hex}
                         humanize={noteStyle.humanize}
                         onChange={handleUpdateBlock}
-                        onDelete={() => handleDeleteBlock(block.id)}
-                        onMoveUp={() => handleMoveBlock(index, -1)}
-                        onMoveDown={() => handleMoveBlock(index, 1)}
+                        onDelete={handleDeleteBlock}
+                        onMoveUp={handleMoveBlock}
+                        onMoveDown={handleMoveBlock}
                         isFirst={isFirst}
                         isLast={isLast}
                       />
@@ -928,9 +998,9 @@ export default function App() {
                         fontSize={noteStyle.fontSize}
                         humanize={noteStyle.humanize}
                         onChange={handleUpdateBlock}
-                        onDelete={() => handleDeleteBlock(block.id)}
-                        onMoveUp={() => handleMoveBlock(index, -1)}
-                        onMoveDown={() => handleMoveBlock(index, 1)}
+                        onDelete={handleDeleteBlock}
+                        onMoveUp={handleMoveBlock}
+                        onMoveDown={handleMoveBlock}
                         isFirst={isFirst}
                         isLast={isLast}
                       />
@@ -954,9 +1024,9 @@ export default function App() {
                       onInsertImageAtCursor={handleInsertImageAtCursor}
                       onInsertStickyAfter={handleInsertStickyAfter}
                       onInsertTableAfter={handleInsertTableAfter}
-                      onDelete={() => handleDeleteBlock(block.id)}
-                      onMoveUp={() => handleMoveBlock(index, -1)}
-                      onMoveDown={() => handleMoveBlock(index, 1)}
+                      onDelete={handleDeleteBlock}
+                      onMoveUp={handleMoveBlock}
+                      onMoveDown={handleMoveBlock}
                       isFirst={isFirst}
                       isLast={isLast}
                       canDelete={true}

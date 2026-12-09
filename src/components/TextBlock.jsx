@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { ChevronUp, ChevronDown, Trash2 } from 'lucide-react';
 import { humanizePastedText, getHumanMicroStyle } from '../utils/humanizer';
 import { HANDWRITING_FONTS } from '../constants/styles';
@@ -10,7 +10,7 @@ import {
 } from '../utils/sanitizeHtml';
 import { validateAndReadImageFile } from './ImageBlock';
 
-export default function TextBlock({
+const TextBlock = memo(function TextBlock({
   block,
   fontMeta,
   inkHex,
@@ -36,6 +36,9 @@ export default function TextBlock({
   const lastHtmlRef = useRef('');
   const lastSyncTokenRef = useRef(block.syncToken || 0);
   const savedRangeRef = useRef(null);
+  const emitTimerRef = useRef(null);
+  const latestBlockRef = useRef(block);
+  latestBlockRef.current = block;
 
   const effectiveFontMeta =
     (block.fontId && HANDWRITING_FONTS.find((f) => f.id === block.fontId)) || fontMeta;
@@ -46,44 +49,59 @@ export default function TextBlock({
     Math.ceil(computedSize * 1.28)
   );
 
-  // Initialize or externally sync DOM nodes safely without setting innerHTML
+  // Initialize or externally sync DOM nodes ONLY on mount, block switch, or explicit syncToken bump
   useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
 
-    const initialHtml = block.html
-      ? sanitizeRichHtml(block.html)
-      : plainTextToSafeHtml(block.content || '');
-
     const syncChanged = (block.syncToken || 0) !== lastSyncTokenRef.current;
-    if (lastHtmlRef.current === '' && el.childNodes.length === 0) {
-      el.replaceChildren(buildSafeDomFragment(initialHtml));
-      lastHtmlRef.current = el.innerHTML;
-      lastSyncTokenRef.current = block.syncToken || 0;
-    } else if (syncChanged) {
+    if ((lastHtmlRef.current === '' && el.childNodes.length === 0) || syncChanged) {
+      const initialHtml = block.html
+        ? sanitizeRichHtml(block.html)
+        : plainTextToSafeHtml(block.content || '');
       el.replaceChildren(buildSafeDomFragment(initialHtml));
       lastHtmlRef.current = el.innerHTML;
       lastSyncTokenRef.current = block.syncToken || 0;
     }
-  }, [block.id, block.html, block.content, block.syncToken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [block.id, block.syncToken]);
 
-  const emitChange = () => {
+  const emitChangeImmediate = () => {
+    if (emitTimerRef.current) {
+      clearTimeout(emitTimerRef.current);
+      emitTimerRef.current = null;
+    }
     const el = editorRef.current;
     if (!el) return;
     const rawHtml = el.innerHTML;
+    if (rawHtml === lastHtmlRef.current) return;
     lastHtmlRef.current = rawHtml;
     const plain = (el.innerText || '').replace(/\r\n/g, '\n');
     onChange({
-      ...block,
+      ...latestBlockRef.current,
       html: rawHtml,
       content: plain,
     });
   };
 
+  const emitChange = () => {
+    if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
+    emitTimerRef.current = setTimeout(emitChangeImmediate, 180);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (emitTimerRef.current) {
+        clearTimeout(emitTimerRef.current);
+      }
+    };
+  }, []);
+
   const saveSelection = () => {
-    const sel = window.getSelection();
     const el = editorRef.current;
-    if (!sel || sel.rangeCount === 0 || !el) return;
+    if (!el || document.activeElement !== el) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
     if (el.contains(range.commonAncestorContainer)) {
       savedRangeRef.current = range.cloneRange();
@@ -92,7 +110,9 @@ export default function TextBlock({
 
   useEffect(() => {
     const onSelectionChange = () => {
-      saveSelection();
+      if (document.activeElement === editorRef.current) {
+        saveSelection();
+      }
     };
     document.addEventListener('selectionchange', onSelectionChange);
     return () => document.removeEventListener('selectionchange', onSelectionChange);
@@ -178,7 +198,7 @@ export default function TextBlock({
       sel.removeAllRanges();
       sel.addRange(nextRange);
       savedRangeRef.current = nextRange.cloneRange();
-      emitChange();
+      emitChangeImmediate();
       return true;
     }
     return false;
@@ -189,7 +209,7 @@ export default function TextBlock({
     if (!range || range.collapsed) return;
     document.execCommand('underline', false, null);
     saveSelection();
-    emitChange();
+    emitChangeImmediate();
   };
 
   const toggleWavyUnderline = () => {
@@ -205,7 +225,7 @@ export default function TextBlock({
         parent.insertBefore(existingWavy.firstChild, existingWavy);
       }
       existingWavy.remove();
-      emitChange();
+      emitChangeImmediate();
       return;
     }
 
@@ -221,7 +241,7 @@ export default function TextBlock({
     if (!range || range.collapsed) return;
     document.execCommand('bold', false, null);
     saveSelection();
-    emitChange();
+    emitChangeImmediate();
   };
 
   const stripTransparentHighlightSpans = () => {
@@ -250,7 +270,7 @@ export default function TextBlock({
     }
     document.execCommand('hiliteColor', false, rgba);
     saveSelection();
-    emitChange();
+    emitChangeImmediate();
   };
 
   const clearHighlight = () => {
@@ -264,7 +284,7 @@ export default function TextBlock({
     document.execCommand('hiliteColor', false, 'transparent');
     stripTransparentHighlightSpans();
     saveSelection();
-    emitChange();
+    emitChangeImmediate();
   };
 
   const applyCustomSize = (pxValue) => {
@@ -294,8 +314,12 @@ export default function TextBlock({
   };
 
   const cleanPasted = () => {
+    if (emitTimerRef.current) {
+      clearTimeout(emitTimerRef.current);
+      emitTimerRef.current = null;
+    }
     const el = editorRef.current;
-    const currentPlain = el ? el.innerText : block.content || '';
+    const currentPlain = el ? el.innerText : latestBlockRef.current.content || '';
     const cleaned = humanizePastedText(currentPlain);
     const nextHtml = plainTextToSafeHtml(cleaned);
     if (el) {
@@ -303,10 +327,10 @@ export default function TextBlock({
       lastHtmlRef.current = el.innerHTML;
     }
     onChange({
-      ...block,
+      ...latestBlockRef.current,
       content: cleaned,
       html: nextHtml,
-      syncToken: (block.syncToken || 0) + 1,
+      syncToken: (latestBlockRef.current.syncToken || 0) + 1,
     });
   };
 
@@ -401,7 +425,7 @@ export default function TextBlock({
     const plain = e.clipboardData?.getData('text/plain') || '';
     if (!plain) return;
     document.execCommand('insertText', false, plain);
-    emitChange();
+    emitChangeImmediate();
   };
 
   const handleEditorKeyDown = (e) => {
@@ -425,7 +449,7 @@ export default function TextBlock({
           className="blk-icon-btn"
           disabled={isFirst}
           title="Move section up"
-          onClick={onMoveUp}
+          onClick={() => onMoveUp(block.id, -1)}
         >
           <ChevronUp size={13} />
         </button>
@@ -434,7 +458,7 @@ export default function TextBlock({
           className="blk-icon-btn"
           disabled={isLast}
           title="Move section down"
-          onClick={onMoveDown}
+          onClick={() => onMoveDown(block.id, 1)}
         >
           <ChevronDown size={13} />
         </button>
@@ -443,7 +467,7 @@ export default function TextBlock({
             type="button"
             className="blk-icon-btn danger"
             title="Delete this text section"
-            onClick={onDelete}
+            onClick={() => onDelete(block.id)}
           >
             <Trash2 size={13} />
           </button>
@@ -498,9 +522,14 @@ export default function TextBlock({
           onPaste={handlePaste}
           onMouseUp={saveSelection}
           onKeyUp={saveSelection}
-          onBlur={saveSelection}
+          onBlur={() => {
+            saveSelection();
+            emitChangeImmediate();
+          }}
         />
       </div>
     </div>
   );
-}
+});
+
+export default TextBlock;

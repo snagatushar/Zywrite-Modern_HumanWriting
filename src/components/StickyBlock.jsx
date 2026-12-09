@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { ChevronUp, ChevronDown, Trash2 } from 'lucide-react';
 import { HIGHLIGHT_COLORS } from '../constants/styles';
 import { getHumanMicroStyle } from '../utils/humanizer';
 
-export default function StickyBlock({
+const StickyBlock = memo(function StickyBlock({
   block,
   fontFamily,
   humanize,
@@ -53,7 +53,7 @@ export default function StickyBlock({
             type="button"
             className="blk-icon-btn"
             disabled={isFirst}
-            onClick={onMoveUp}
+            onClick={() => onMoveUp(block.id, -1)}
             title="Move up"
           >
             <ChevronUp size={14} />
@@ -62,7 +62,7 @@ export default function StickyBlock({
             type="button"
             className="blk-icon-btn"
             disabled={isLast}
-            onClick={onMoveDown}
+            onClick={() => onMoveDown(block.id, 1)}
             title="Move down"
           >
             <ChevronDown size={14} />
@@ -70,7 +70,7 @@ export default function StickyBlock({
           <button
             type="button"
             className="blk-icon-btn danger"
-            onClick={onDelete}
+            onClick={() => onDelete(block.id)}
             title="Delete sticky note"
           >
             <Trash2 size={14} />
@@ -88,4 +88,6 @@ export default function StickyBlock({
       />
     </div>
   );
-}
+});
+
+export default StickyBlock;
