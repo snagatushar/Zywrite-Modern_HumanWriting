@@ -14,6 +14,8 @@ import {
   Laptop,
   Info,
   Keyboard,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { HANDWRITING_FONTS, INK_COLORS, PAPER_STYLES } from '../constants/styles';
 
@@ -35,6 +37,10 @@ export default function Toolbar({
   folderName,
   installPromptEvent,
   onInstallPwa,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
 }) {
   const [fontMenuOpen, setFontMenuOpen] = useState(false);
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false);
@@ -195,6 +201,30 @@ export default function Toolbar({
         </button>
 
         <div className="toolbar-spacer" />
+
+        {/* Undo / Redo */}
+        <div className="undo-redo-group" role="group" aria-label="Undo and Redo">
+          <button
+            type="button"
+            className="tool-pill"
+            disabled={!canUndo}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onUndo}
+            title="Undo last edit (Ctrl+Z)"
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            type="button"
+            className="tool-pill"
+            disabled={!canRedo}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onRedo}
+            title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
+          >
+            <Redo2 size={14} />
+          </button>
+        </div>
 
         {/* Right Actions */}
         <button

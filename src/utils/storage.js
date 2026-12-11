@@ -1,38 +1,13 @@
 import { sanitizeRichHtml } from './sanitizeHtml';
+import { openDB, STORES, garbageCollectMediaIds } from './mediaDb';
+import {
+  isMediaRef,
+  offloadDataUrlToMedia,
+  resolveMediaToDataUrl,
+  collectAllMediaIds,
+} from './mediaStore';
 
-const DB_NAME = 'inknote-human-notes-db';
-const DB_VERSION = 1;
-
-const STORES = {
-  SUBJECTS: 'subjects',
-  NOTES: 'notes',
-  META: 'meta',
-};
-
-function openDB() {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB unavailable'));
-      return;
-    }
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = (event) => {
-      const db = event.target.result;
-      if (!db.objectStoreNames.contains(STORES.SUBJECTS)) {
-        db.createObjectStore(STORES.SUBJECTS, { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains(STORES.NOTES)) {
-        const noteStore = db.createObjectStore(STORES.NOTES, { keyPath: 'id' });
-        noteStore.createIndex('subjectId', 'subjectId', { unique: false });
-      }
-      if (!db.objectStoreNames.contains(STORES.META)) {
-        db.createObjectStore(STORES.META, { keyPath: 'key' });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
+export { garbageCollectMediaIds, collectAllMediaIds };
 
 async function getAllFromStore(storeName) {
   const db = await openDB();
@@ -87,14 +62,61 @@ export async function setMetaValue(key, value) {
   }
 }
 
+async function offloadInlineMediaInNotes(notes) {
+  let changed = false;
+  const migratedNotes = [];
+  for (const note of notes) {
+    let noteChanged = false;
+    const nextBlocks = [];
+    for (const blk of note.blocks || []) {
+      if (blk.type === 'image' && typeof blk.src === 'string' && blk.src.startsWith('data:image/') && blk.src.length > 4096) {
+        const ref = await offloadDataUrlToMedia(blk.src);
+        if (ref && ref !== blk.src) {
+          noteChanged = true;
+          nextBlocks.push({ ...blk, src: ref });
+          continue;
+        }
+      } else if (
+        blk.type === 'diagram' &&
+        typeof blk.backgroundImage === 'string' &&
+        blk.backgroundImage.startsWith('data:image/') &&
+        blk.backgroundImage.length > 4096
+      ) {
+        const ref = await offloadDataUrlToMedia(blk.backgroundImage);
+        if (ref && ref !== blk.backgroundImage) {
+          noteChanged = true;
+          nextBlocks.push({ ...blk, backgroundImage: ref });
+          continue;
+        }
+      }
+      nextBlocks.push(blk);
+    }
+    if (noteChanged) {
+      changed = true;
+      migratedNotes.push({ ...note, blocks: nextBlocks });
+    } else {
+      migratedNotes.push(note);
+    }
+  }
+  return { notes: migratedNotes, changed };
+}
+
 export async function loadWorkspace() {
   try {
-    const [subjects, notes] = await Promise.all([
+    const [subjects, rawNotes] = await Promise.all([
       getAllFromStore(STORES.SUBJECTS),
       getAllFromStore(STORES.NOTES),
     ]);
-    const clean = sanitizeWorkspaceBackup({ subjects, notes });
-    return { ...clean, backend: 'indexeddb' };
+    const clean = sanitizeWorkspaceBackup({ subjects, notes: rawNotes });
+    const { notes: lightNotes, changed } = await offloadInlineMediaInNotes(clean.notes);
+    if (changed) {
+      for (const n of lightNotes) {
+        await saveSingleNote(n);
+      }
+    }
+    // Clean up orphaned media blobs left from deleted notes/sessions
+    await garbageCollectMediaIds(collectAllMediaIds(lightNotes));
+    return { subjects: clean.subjects, notes: lightNotes, backend: 'indexeddb' };
   } catch {
     return { subjects: [], notes: [], backend: 'memory' };
   }
@@ -267,17 +289,39 @@ async function writeFileToDir(dirHandle, fileName, contents) {
   await writable.close();
 }
 
+async function hydrateNotesForExport(notes) {
+  const out = [];
+  for (const note of notes || []) {
+    const nextBlocks = [];
+    for (const blk of note.blocks || []) {
+      if (blk.type === 'image' && isMediaRef(blk.src)) {
+        const dataUrl = await resolveMediaToDataUrl(blk.src);
+        nextBlocks.push({ ...blk, src: dataUrl });
+      } else if (blk.type === 'diagram' && isMediaRef(blk.backgroundImage)) {
+        const dataUrl = await resolveMediaToDataUrl(blk.backgroundImage);
+        nextBlocks.push({ ...blk, backgroundImage: dataUrl });
+      } else {
+        nextBlocks.push(blk);
+      }
+    }
+    out.push({ ...note, blocks: nextBlocks });
+  }
+  return out;
+}
+
 export async function syncAllToLocalFolder(dirHandle, subjects, notes) {
   const permitted = await verifyFolderPermission(dirHandle, false);
   if (!permitted) {
     throw new Error('Folder permission not granted');
   }
 
+  const exportNotes = await hydrateNotesForExport(notes);
+
   // Write master index
   await writeFileToDir(
     dirHandle,
     'zywrite-backup.json',
-    JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), subjects, notes }, null, 2)
+    JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), subjects, notes: exportNotes }, null, 2)
   );
 
   // Organize into Subject folders with both JSON (editable) and Markdown (human readable)
@@ -285,7 +329,7 @@ export async function syncAllToLocalFolder(dirHandle, subjects, notes) {
   for (const subject of subjects) {
     const folderName = sanitizeFileName(`${subject.icon || ''} ${subject.name}`);
     const subjectDir = await dirHandle.getDirectoryHandle(folderName, { create: true });
-    const subjectNotes = notes.filter((n) => n.subjectId === subject.id);
+    const subjectNotes = exportNotes.filter((n) => n.subjectId === subject.id);
 
     for (const note of subjectNotes) {
       const base = `${sanitizeFileName(note.title)}_${note.id.slice(0, 6)}`;
@@ -379,6 +423,7 @@ function sanitizeDiagramElement(el) {
 }
 
 function sanitizeImageDataUrl(val) {
+  if (isMediaRef(val)) return val;
   if (typeof val !== 'string' || val.length > MAX_IMAGE_DATA_URL_LEN) {
     return null;
   }
@@ -461,12 +506,14 @@ function sanitizeBlock(blk) {
   if (blk.type === 'image') {
     const allowedSizes = new Set(['sm', 'md', 'lg', 'full']);
     const allowedAligns = new Set(['left', 'center', 'right']);
+    const allowedWraps = new Set(['none', 'left', 'right']);
     return {
       id,
       type: 'image',
       src: sanitizeImageDataUrl(blk.src),
       size: allowedSizes.has(blk.size) ? blk.size : 'md',
       align: allowedAligns.has(blk.align) ? blk.align : 'center',
+      wrap: allowedWraps.has(blk.wrap) ? blk.wrap : 'none',
       caption: safeStr(blk.caption, 300, ''),
     };
   }
@@ -549,9 +596,15 @@ export async function importFromLocalFolder(dirHandle) {
   }
 }
 
-export function downloadBackupFile(subjects, notes) {
+export async function offloadBackupNotesMedia(cleanWorkspace) {
+  const { notes } = await offloadInlineMediaInNotes(cleanWorkspace.notes);
+  return { ...cleanWorkspace, notes };
+}
+
+export async function downloadBackupFile(subjects, notes) {
+  const exportNotes = await hydrateNotesForExport(notes);
   const payload = JSON.stringify(
-    { version: 1, exportedAt: new Date().toISOString(), subjects, notes },
+    { version: 1, exportedAt: new Date().toISOString(), subjects, notes: exportNotes },
     null,
     2
   );

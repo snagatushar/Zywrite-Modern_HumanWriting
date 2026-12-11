@@ -21,6 +21,7 @@ const TableBlock = memo(function TableBlock({
   inkHex,
   fontSize,
   humanize,
+  onFocusBlock,
   onChange,
   onDelete,
   onMoveUp,
@@ -82,7 +83,11 @@ const TableBlock = memo(function TableBlock({
   };
 
   return (
-    <div className="note-table-card">
+    <div
+      data-block-id={block.id}
+      className="note-table-card"
+      onMouseDown={() => onFocusBlock?.(block.id)}
+    >
       <div className="table-toolbar no-print">
         <div className="table-preset-row">
           <span className="tbl-label">Quick Template:</span>

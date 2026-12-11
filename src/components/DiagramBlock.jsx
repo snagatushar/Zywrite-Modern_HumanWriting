@@ -23,6 +23,7 @@ import {
 import { DIAGRAM_PALETTE } from '../constants/styles';
 import { validateAndReadImageFile } from './ImageBlock';
 import { createId } from '../utils/id';
+import { useMediaUrl } from '../utils/useMediaUrl';
 
 const TOOLS = [
   { id: 'pen', label: 'Pen', icon: Pencil },
@@ -281,6 +282,7 @@ function makeTemplateElements(templateKey, width, height) {
 const DiagramBlock = memo(function DiagramBlock({
   block,
   fontFamily,
+  onFocusBlock,
   onChange,
   onDelete,
   onMoveUp,
@@ -291,6 +293,7 @@ const DiagramBlock = memo(function DiagramBlock({
   const canvasRef = useRef(null);
   const bgImgRef = useRef(null);
   const fileInputRef = useRef(null);
+  const bgUrl = useMediaUrl(block.backgroundImage);
 
   const [tool, setTool] = useState('pen');
   const [color, setColor] = useState('#1d4ed8');
@@ -310,19 +313,24 @@ const DiagramBlock = memo(function DiagramBlock({
 
   // Load background image if attached
   useEffect(() => {
-    if (!block.backgroundImage) {
+    if (!bgUrl) {
       bgImgRef.current = null;
       redraw();
-      return;
+      return undefined;
     }
+    let cancelled = false;
     const img = new Image();
     img.onload = () => {
+      if (cancelled) return;
       bgImgRef.current = img;
       redraw();
     };
-    img.src = block.backgroundImage;
+    img.src = bgUrl;
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [block.backgroundImage]);
+  }, [bgUrl]);
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -354,8 +362,14 @@ const DiagramBlock = memo(function DiagramBlock({
   }, [redraw, height]);
 
   useEffect(() => {
+    const canvas = canvasRef.current;
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      bgImgRef.current = null;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     };
   }, []);
 
@@ -415,6 +429,12 @@ const DiagramBlock = memo(function DiagramBlock({
     if (!draft) return;
     const pt = getCoords(e);
     if (draft.points) {
+      const last = draft.points[draft.points.length - 1];
+      if (last) {
+        const dx = pt.x - last.x;
+        const dy = pt.y - last.y;
+        if (dx * dx + dy * dy < 4) return;
+      }
       draft.points.push(pt);
     } else {
       draft.end = pt;
@@ -485,7 +505,11 @@ const DiagramBlock = memo(function DiagramBlock({
   };
 
   return (
-    <div className="note-diagram-card">
+    <div
+      data-block-id={block.id}
+      className="note-diagram-card"
+      onMouseDown={() => onFocusBlock?.(block.id)}
+    >
       <div className="diagram-toolbar no-print">
         <div className="diagram-tool-group">
           {TOOLS.map((t) => {

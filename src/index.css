@@ -910,9 +910,43 @@ textarea {
 }
 
 .sheet-blocks {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  display: block;
+}
+
+.sheet-blocks::after {
+  content: '';
+  display: table;
+  clear: both;
+}
+
+.sheet-blocks > * + * {
+  margin-top: 14px;
+}
+
+.sheet-bottom-actions {
+  clear: both;
+}
+
+@media screen {
+  .sheet-blocks:not(:has(.wrap-left, .wrap-right)) > .note-text-block,
+  .sheet-blocks:not(:has(.wrap-left, .wrap-right)) > .note-image-bare,
+  .note-diagram-card,
+  .note-table-card,
+  .sticky-note-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
+  }
+}
+
+.undo-redo-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tool-pill:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 /* Text Block */
@@ -1650,6 +1684,14 @@ textarea {
   .note-diagram-card,
   .sticky-note-card {
     break-inside: avoid;
+  }
+
+  .note-text-block,
+  .note-image-bare,
+  .note-diagram-card,
+  .note-table-card,
+  .sticky-note-card {
+    content-visibility: visible !important;
   }
 }
 
@@ -2586,6 +2628,31 @@ textarea {
   padding: 4px 0;
   background: transparent;
   border: none;
+  clear: both;
+}
+
+.note-image-bare.wrap-left {
+  float: left;
+  clear: left;
+  width: 42%;
+  max-width: 360px;
+  margin: 4px 20px 12px 0;
+  z-index: 2;
+}
+
+.note-image-bare.wrap-right {
+  float: right;
+  clear: right;
+  width: 42%;
+  max-width: 360px;
+  margin: 4px 0 12px 20px;
+  z-index: 2;
+}
+
+.note-diagram-card,
+.note-table-card,
+.sticky-note-card {
+  clear: both;
 }
 
 .note-image-bare.drag-over {

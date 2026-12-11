@@ -7,9 +7,16 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
+  WrapText,
+  GripVertical,
   RefreshCw,
 } from 'lucide-react';
 import { getHumanMicroStyle } from '../utils/humanizer';
+import {
+  extractClipboardImageFile,
+  processAndStoreImageFile,
+} from '../utils/mediaStore';
+import { useMediaUrl } from '../utils/useMediaUrl';
 
 const SIZE_OPTIONS = [
   { id: 'sm', label: 'S', width: '38%' },
@@ -20,29 +27,13 @@ const SIZE_OPTIONS = [
 
 export function validateAndReadImageFile(file, onSuccess, onError) {
   if (!file) return;
-  const allowedTypes = new Set([
-    'image/png',
-    'image/jpeg',
-    'image/jpg',
-    'image/webp',
-    'image/gif',
-  ]);
-  if (!allowedTypes.has(file.type)) {
-    onError?.('Please choose a PNG, JPG, WebP, or GIF image.');
-    return;
-  }
-  if (file.size > 5 * 1024 * 1024) {
-    onError?.('Image size must be 5 MB or less.');
-    return;
-  }
-
-  const reader = new FileReader();
-  reader.onload = () => {
-    if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
-      onSuccess(reader.result);
-    }
-  };
-  reader.readAsDataURL(file);
+  processAndStoreImageFile(file)
+    .then((refOrDataUrl) => {
+      if (refOrDataUrl) onSuccess?.(refOrDataUrl);
+    })
+    .catch((err) => {
+      onError?.(err?.message || 'Could not process image.');
+    });
 }
 
 const ImageBlock = memo(function ImageBlock({
@@ -50,6 +41,7 @@ const ImageBlock = memo(function ImageBlock({
   fontFamily,
   inkHex,
   humanize,
+  onFocusBlock,
   onChange,
   onDelete,
   onMoveUp,
@@ -59,33 +51,62 @@ const ImageBlock = memo(function ImageBlock({
 }) {
   const fileInputRef = useRef(null);
   const [dragActive, setDragActive] = useState(false);
+  const displayUrl = useMediaUrl(block.src);
 
   const sizeKey = block.size || 'md';
   const align = block.align || 'left';
+  const wrap = block.wrap || 'none';
   const sizeMeta = SIZE_OPTIONS.find((s) => s.id === sizeKey) || SIZE_OPTIONS[1];
   const microStyle = getHumanMicroStyle(block.id, humanize);
 
   const handleFile = (file) => {
     validateAndReadImageFile(
       file,
-      (dataUrl) => onChange({ ...block, src: dataUrl }),
+      (refOrDataUrl) => onChange({ ...block, src: refOrDataUrl }),
       (errMsg) => window.alert(errMsg)
     );
   };
 
+  const handlePasteInsideSlot = (e) => {
+    if (block.src) return;
+    const file = extractClipboardImageFile(e.clipboardData);
+    if (!file) return;
+    e.preventDefault();
+    e.stopPropagation();
+    handleFile(file);
+  };
+
+  const wrapClass = wrap === 'left' ? 'wrap-left' : wrap === 'right' ? 'wrap-right' : '';
+
   return (
     <div
-      className={`note-image-bare ${!block.src ? 'is-empty' : ''} ${dragActive ? 'drag-over' : ''}`}
+      data-block-id={block.id}
+      tabIndex={!block.src ? 0 : undefined}
+      className={`note-image-bare ${wrapClass} ${!block.src ? 'is-empty' : ''} ${
+        dragActive ? 'drag-over' : ''
+      }`}
+      onMouseDown={() => onFocusBlock?.(block.id)}
+      onFocus={() => onFocusBlock?.(block.id)}
+      onPaste={handlePasteInsideSlot}
       onDragOver={(e) => {
-        e.preventDefault();
-        setDragActive(true);
+        const types = Array.from(e.dataTransfer?.types || []);
+        if (types.includes('Files')) {
+          e.preventDefault();
+          e.stopPropagation();
+          setDragActive(true);
+        }
       }}
       onDragLeave={() => setDragActive(false)}
       onDrop={(e) => {
-        e.preventDefault();
-        setDragActive(false);
         const file = e.dataTransfer?.files?.[0];
-        if (file) handleFile(file);
+        if (file && file.type?.startsWith('image/')) {
+          e.preventDefault();
+          e.stopPropagation();
+          setDragActive(false);
+          handleFile(file);
+        } else {
+          setDragActive(false);
+        }
       }}
     >
       <input
@@ -130,6 +151,19 @@ const ImageBlock = memo(function ImageBlock({
             <button
               type="button"
               className="diag-btn"
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData('text/zywrite-block-id', block.id);
+                e.dataTransfer.effectAllowed = 'move';
+              }}
+              title="Drag to move this image to another spot on the page"
+            >
+              <GripVertical size={12} />
+            </button>
+
+            <button
+              type="button"
+              className="diag-btn"
               onClick={() => fileInputRef.current?.click()}
               title="Replace image"
             >
@@ -154,27 +188,46 @@ const ImageBlock = memo(function ImageBlock({
 
             <button
               type="button"
-              className={`diag-btn ${align === 'left' ? 'active' : ''}`}
-              onClick={() => onChange({ ...block, align: 'left' })}
+              className={`diag-btn ${wrap === 'none' && align === 'left' ? 'active' : ''}`}
+              onClick={() => onChange({ ...block, align: 'left', wrap: 'none' })}
               title="Align left"
             >
               <AlignLeft size={12} />
             </button>
             <button
               type="button"
-              className={`diag-btn ${align === 'center' ? 'active' : ''}`}
-              onClick={() => onChange({ ...block, align: 'center' })}
+              className={`diag-btn ${wrap === 'none' && align === 'center' ? 'active' : ''}`}
+              onClick={() => onChange({ ...block, align: 'center', wrap: 'none' })}
               title="Align center"
             >
               <AlignCenter size={12} />
             </button>
             <button
               type="button"
-              className={`diag-btn ${align === 'right' ? 'active' : ''}`}
-              onClick={() => onChange({ ...block, align: 'right' })}
+              className={`diag-btn ${wrap === 'none' && align === 'right' ? 'active' : ''}`}
+              onClick={() => onChange({ ...block, align: 'right', wrap: 'none' })}
               title="Align right"
             >
               <AlignRight size={12} />
+            </button>
+            <button
+              type="button"
+              className={`diag-btn ${wrap !== 'none' ? 'active' : ''}`}
+              onClick={() => {
+                const nextWrap =
+                  wrap === 'none' ? 'right' : wrap === 'right' ? 'left' : 'none';
+                const nextSize =
+                  nextWrap !== 'none' && (sizeKey === 'full' || sizeKey === 'lg')
+                    ? 'sm'
+                    : sizeKey;
+                onChange({ ...block, wrap: nextWrap, size: nextSize });
+              }}
+              title="Wrap text alongside image (Off -> Right -> Left)"
+            >
+              <WrapText size={12} />
+              <span>
+                {wrap === 'right' ? 'Wrap R' : wrap === 'left' ? 'Wrap L' : 'Wrap'}
+              </span>
             </button>
 
             <div className="diagram-divider" />
@@ -208,12 +261,24 @@ const ImageBlock = memo(function ImageBlock({
           </div>
 
           <div className={`image-stage-bare align-${align}`}>
-            <img
-              src={block.src}
-              alt={block.caption || 'Note image'}
-              className="note-attached-img-bare"
-              style={{ width: sizeMeta.width, ...microStyle }}
-            />
+            {displayUrl ? (
+              <img
+                src={displayUrl}
+                alt={block.caption || 'Note image'}
+                loading="lazy"
+                decoding="async"
+                className="note-attached-img-bare"
+                style={
+                  wrap === 'none'
+                    ? { width: sizeMeta.width, ...microStyle }
+                    : { width: '100%', ...microStyle }
+                }
+              />
+            ) : (
+              <div className="drop-sub" style={{ padding: '16px 0' }}>
+                Loading image...
+              </div>
+            )}
           </div>
 
           <input

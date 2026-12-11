@@ -196,5 +196,30 @@ export function sanitizeRichHtml(dirtyHtml) {
 export function htmlToPlainText(html) {
   if (typeof html !== 'string' || !html || typeof DOMParser === 'undefined') return '';
   const doc = new DOMParser().parseFromString(html.slice(0, MAX_HTML_LEN), 'text/html');
-  return (doc.body.innerText || doc.body.textContent || '').trim();
+  const parts = [];
+  const walk = (node, depth = 0) => {
+    if (depth > MAX_DOM_DEPTH || parts.length > MAX_DOM_NODES) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      parts.push(node.textContent || '');
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const tag = node.tagName.toUpperCase();
+    if (tag === 'BR') {
+      parts.push('\n');
+      return;
+    }
+    const isBlock = tag === 'DIV' || tag === 'P';
+    if (isBlock && parts.length > 0 && parts[parts.length - 1] !== '\n') {
+      parts.push('\n');
+    }
+    for (const child of Array.from(node.childNodes)) {
+      walk(child, depth + 1);
+    }
+    if (isBlock && parts[parts.length - 1] !== '\n') {
+      parts.push('\n');
+    }
+  };
+  walk(doc.body, 0);
+  return parts.join('').trim();
 }

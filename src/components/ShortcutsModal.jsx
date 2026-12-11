@@ -9,7 +9,9 @@ export const SHORTCUT_GROUPS = [
       { keys: ['Ctrl', 'U'], action: 'Underline selected text' },
       { keys: ['Ctrl', 'Shift', 'U'], action: 'Red wavy "Important" underline' },
       { keys: ['Ctrl', 'Shift', 'H'], action: 'Highlight selected text (Yellow)' },
-      { keys: ['Ctrl', 'V'], action: 'Paste clean text or screenshot image' },
+      { keys: ['Ctrl', 'V'], action: 'Paste text or image at cursor / clicked spot' },
+      { keys: ['Ctrl', 'Z'], action: 'Undo last note edit (text, format, image, block)' },
+      { keys: ['Ctrl', 'Y'], action: 'Redo undone edit' },
     ],
   },
   {

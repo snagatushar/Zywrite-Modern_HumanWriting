@@ -8,6 +8,7 @@ import {
   htmlToPlainText,
   buildSafeDomFragment,
 } from '../utils/sanitizeHtml';
+import { extractClipboardImageFile } from '../utils/mediaStore';
 import { validateAndReadImageFile } from './ImageBlock';
 
 const TextBlock = memo(function TextBlock({
@@ -56,17 +57,32 @@ const TextBlock = memo(function TextBlock({
 
     const syncChanged = (block.syncToken || 0) !== lastSyncTokenRef.current;
     if ((lastHtmlRef.current === '' && el.childNodes.length === 0) || syncChanged) {
+      const wasFocused = document.activeElement === el;
       const initialHtml = block.html
         ? sanitizeRichHtml(block.html)
         : plainTextToSafeHtml(block.content || '');
       el.replaceChildren(buildSafeDomFragment(initialHtml));
       lastHtmlRef.current = el.innerHTML;
       lastSyncTokenRef.current = block.syncToken || 0;
+
+      if (wasFocused && syncChanged) {
+        try {
+          const sel = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          range.collapse(false);
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+          savedRangeRef.current = range.cloneRange();
+        } catch {
+          // ignore selection placement errors
+        }
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [block.id, block.syncToken]);
 
-  const emitChangeImmediate = () => {
+  const emitChangeImmediate = (meta = { historyMode: 'checkpoint' }) => {
     if (emitTimerRef.current) {
       clearTimeout(emitTimerRef.current);
       emitTimerRef.current = null;
@@ -77,16 +93,21 @@ const TextBlock = memo(function TextBlock({
     if (rawHtml === lastHtmlRef.current) return;
     lastHtmlRef.current = rawHtml;
     const plain = (el.innerText || '').replace(/\r\n/g, '\n');
-    onChange({
-      ...latestBlockRef.current,
-      html: rawHtml,
-      content: plain,
-    });
+    onChange(
+      {
+        ...latestBlockRef.current,
+        html: rawHtml,
+        content: plain,
+      },
+      meta
+    );
   };
 
   const emitChange = () => {
     if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
-    emitTimerRef.current = setTimeout(emitChangeImmediate, 180);
+    emitTimerRef.current = setTimeout(() => {
+      emitChangeImmediate({ historyMode: 'typing' });
+    }, 180);
   };
 
   useEffect(() => {
@@ -205,14 +226,16 @@ const TextBlock = memo(function TextBlock({
   };
 
   const toggleUnderline = () => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
     const range = restoreSelection();
     if (!range || range.collapsed) return;
     document.execCommand('underline', false, null);
     saveSelection();
-    emitChangeImmediate();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
   };
 
   const toggleWavyUnderline = () => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
     const range = restoreSelection();
     if (!range || range.collapsed) return;
 
@@ -225,7 +248,7 @@ const TextBlock = memo(function TextBlock({
         parent.insertBefore(existingWavy.firstChild, existingWavy);
       }
       existingWavy.remove();
-      emitChangeImmediate();
+      emitChangeImmediate({ historyMode: 'checkpoint' });
       return;
     }
 
@@ -237,11 +260,12 @@ const TextBlock = memo(function TextBlock({
   };
 
   const toggleBold = () => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
     const range = restoreSelection();
     if (!range || range.collapsed) return;
     document.execCommand('bold', false, null);
     saveSelection();
-    emitChangeImmediate();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
   };
 
   const stripTransparentHighlightSpans = () => {
@@ -261,6 +285,7 @@ const TextBlock = memo(function TextBlock({
   };
 
   const applyHighlight = (rgba) => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
     const range = restoreSelection();
     if (!range) return;
     try {
@@ -270,10 +295,11 @@ const TextBlock = memo(function TextBlock({
     }
     document.execCommand('hiliteColor', false, rgba);
     saveSelection();
-    emitChangeImmediate();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
   };
 
   const clearHighlight = () => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
     const range = restoreSelection();
     if (!range) return;
     try {
@@ -284,10 +310,11 @@ const TextBlock = memo(function TextBlock({
     document.execCommand('hiliteColor', false, 'transparent');
     stripTransparentHighlightSpans();
     saveSelection();
-    emitChangeImmediate();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
   };
 
   const applyCustomSize = (pxValue) => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
     const clamped = Math.min(56, Math.max(12, Math.round(Number(pxValue) || 22)));
     const sel = window.getSelection();
     const el = editorRef.current;
@@ -309,15 +336,12 @@ const TextBlock = memo(function TextBlock({
         return sp;
       });
     } else {
-      onChange({ ...block, fontSize: clamped });
+      onChange({ ...latestBlockRef.current, fontSize: clamped }, { historyMode: 'checkpoint' });
     }
   };
 
   const cleanPasted = () => {
-    if (emitTimerRef.current) {
-      clearTimeout(emitTimerRef.current);
-      emitTimerRef.current = null;
-    }
+    emitChangeImmediate({ historyMode: 'checkpoint' });
     const el = editorRef.current;
     const currentPlain = el ? el.innerText : latestBlockRef.current.content || '';
     const cleaned = humanizePastedText(currentPlain);
@@ -326,12 +350,15 @@ const TextBlock = memo(function TextBlock({
       el.replaceChildren(buildSafeDomFragment(nextHtml));
       lastHtmlRef.current = el.innerHTML;
     }
-    onChange({
-      ...latestBlockRef.current,
-      content: cleaned,
-      html: nextHtml,
-      syncToken: (latestBlockRef.current.syncToken || 0) + 1,
-    });
+    onChange(
+      {
+        ...latestBlockRef.current,
+        content: cleaned,
+        html: nextHtml,
+        syncToken: (latestBlockRef.current.syncToken || 0) + 1,
+      },
+      { historyMode: 'checkpoint' }
+    );
   };
 
   const getCursorSplitData = () => {
@@ -343,7 +370,7 @@ const TextBlock = memo(function TextBlock({
     } else if (
       el &&
       savedRangeRef.current &&
-      el.contains(savedRangeRef.current.anchorNode || savedRangeRef.current.startContainer)
+      el.contains(savedRangeRef.current.startContainer)
     ) {
       range = savedRangeRef.current;
     }
@@ -367,65 +394,102 @@ const TextBlock = memo(function TextBlock({
       const beforeText = htmlToPlainText(beforeHtml);
       const afterText = htmlToPlainText(afterHtml);
 
-      if (afterText.trim().length > 0 && beforeText.trim().length > 0) {
-        return { beforeHtml, beforeText, afterHtml, afterText };
+      const beforeHas = beforeText.trim().length > 0;
+      const afterHas = afterText.trim().length > 0;
+
+      if (beforeHas && afterHas) {
+        return { position: 'split', beforeHtml, beforeText, afterHtml, afterText };
       }
+      if (!beforeHas && afterHas) {
+        return { position: 'before' };
+      }
+      if (!beforeHas && !afterHas) {
+        return { position: 'empty' };
+      }
+      return { position: 'after' };
     }
-    return null;
+    return { position: 'after' };
   };
 
   const splitAndInsertDiagram = () => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
     onInsertDiagramAtCursor(block.id, getCursorSplitData());
   };
 
-  const splitAndInsertImage = (initialSrc = null) => {
-    onInsertImageAtCursor(block.id, getCursorSplitData(), initialSrc);
+  const splitAndInsertImage = (initialSrc = null, capturedSplit = undefined) => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+    const splitData = capturedSplit !== undefined ? capturedSplit : getCursorSplitData();
+    onInsertImageAtCursor(block.id, splitData, initialSrc);
   };
 
-  // Expose live actions to the Left FormatDock
+  const liveActionsRef = useRef({});
+  liveActionsRef.current = {
+    toggleBold,
+    toggleUnderline,
+    toggleWavyUnderline,
+    applyHighlight,
+    clearHighlight,
+    applyCustomSize,
+    setBlockFont: (fontId) =>
+      onChange({ ...latestBlockRef.current, fontId }, { historyMode: 'checkpoint' }),
+    splitAndInsertDiagram,
+    splitAndInsertImage: () => splitAndInsertImage(null),
+    insertTableAfter: () => {
+      emitChangeImmediate({ historyMode: 'checkpoint' });
+      onInsertTableAfter(block.id);
+    },
+    insertStickyAfter: () => {
+      emitChangeImmediate({ historyMode: 'checkpoint' });
+      onInsertStickyAfter(block.id);
+    },
+    cleanPasted,
+    flushPending: () => emitChangeImmediate({ historyMode: 'checkpoint' }),
+    deleteBlock: () => onDelete(block.id),
+  };
+
+  // Expose stable wrapper actions to the Left FormatDock without re-registering every render
   useEffect(() => {
-    registerActions(block.id, {
-      toggleBold,
-      toggleUnderline,
-      toggleWavyUnderline,
-      applyHighlight,
-      clearHighlight,
-      applyCustomSize,
-      setBlockFont: (fontId) => onChange({ ...block, fontId }),
-      splitAndInsertDiagram,
-      splitAndInsertImage: () => splitAndInsertImage(null),
-      insertTableAfter: () => onInsertTableAfter(block.id),
-      insertStickyAfter: () => onInsertStickyAfter(block.id),
-      cleanPasted,
-      deleteBlock: onDelete,
-    });
+    const stableProxy = {
+      toggleBold: () => liveActionsRef.current.toggleBold(),
+      toggleUnderline: () => liveActionsRef.current.toggleUnderline(),
+      toggleWavyUnderline: () => liveActionsRef.current.toggleWavyUnderline(),
+      applyHighlight: (rgba) => liveActionsRef.current.applyHighlight(rgba),
+      clearHighlight: () => liveActionsRef.current.clearHighlight(),
+      applyCustomSize: (px) => liveActionsRef.current.applyCustomSize(px),
+      setBlockFont: (fontId) => liveActionsRef.current.setBlockFont(fontId),
+      splitAndInsertDiagram: () => liveActionsRef.current.splitAndInsertDiagram(),
+      splitAndInsertImage: () => liveActionsRef.current.splitAndInsertImage(),
+      insertTableAfter: () => liveActionsRef.current.insertTableAfter(),
+      insertStickyAfter: () => liveActionsRef.current.insertStickyAfter(),
+      cleanPasted: () => liveActionsRef.current.cleanPasted(),
+      flushPending: () => liveActionsRef.current.flushPending(),
+      deleteBlock: () => liveActionsRef.current.deleteBlock(),
+    };
+    registerActions(block.id, stableProxy);
     return () => registerActions(block.id, null);
-  });
+  }, [block.id, registerActions]);
 
   const handlePaste = (e) => {
-    const items = e.clipboardData?.items;
-    if (items) {
-      for (const item of Array.from(items)) {
-        if (item.type && item.type.startsWith('image/')) {
-          const file = item.getAsFile();
-          if (file) {
-            e.preventDefault();
-            validateAndReadImageFile(
-              file,
-              (dataUrl) => splitAndInsertImage(dataUrl),
-              (errMsg) => window.alert(errMsg)
-            );
-            return;
-          }
-        }
-      }
+    const imageFile = extractClipboardImageFile(e.clipboardData);
+    if (imageFile) {
+      e.preventDefault();
+      e.stopPropagation();
+      emitChangeImmediate({ historyMode: 'checkpoint' });
+      const capturedSplit = getCursorSplitData();
+      validateAndReadImageFile(
+        imageFile,
+        (refOrDataUrl) => splitAndInsertImage(refOrDataUrl, capturedSplit),
+        (errMsg) => window.alert(errMsg)
+      );
+      return;
     }
 
     e.preventDefault();
     const plain = e.clipboardData?.getData('text/plain') || '';
     if (!plain) return;
+    emitChangeImmediate({ historyMode: 'checkpoint' });
     document.execCommand('insertText', false, plain);
-    emitChangeImmediate();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
   };
 
   const handleEditorKeyDown = (e) => {
@@ -442,7 +506,10 @@ const TextBlock = memo(function TextBlock({
   const microStyle = getHumanMicroStyle(block.id, humanize);
 
   return (
-    <div className={`note-text-block ${isFocused ? 'active-text-block' : ''}`}>
+    <div
+      data-block-id={block.id}
+      className={`note-text-block ${isFocused ? 'active-text-block' : ''}`}
+    >
       <div className="block-mini-reorder no-print">
         <button
           type="button"
@@ -524,7 +591,7 @@ const TextBlock = memo(function TextBlock({
           onKeyUp={saveSelection}
           onBlur={() => {
             saveSelection();
-            emitChangeImmediate();
+            emitChangeImmediate({ historyMode: 'typing' });
           }}
         />
       </div>

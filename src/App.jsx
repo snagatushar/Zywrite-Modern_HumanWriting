@@ -36,11 +36,31 @@ import {
   importFromLocalFolder,
   downloadBackupFile,
   sanitizeWorkspaceBackup,
+  offloadBackupNotesMedia,
+  garbageCollectMediaIds,
+  collectAllMediaIds,
 } from './utils/storage';
+import {
+  extractClipboardImageFile,
+  processAndStoreImageFile,
+  releaseInactiveMediaUrls,
+  isMediaRef,
+  resolveMediaDisplayUrl,
+} from './utils/mediaStore';
 import { createId } from './utils/id';
+
+const MAX_UNDO_STEPS = 40;
 
 function makeId(prefix) {
   return createId(prefix);
+}
+
+function makeNoteSnapshot(note) {
+  return {
+    title: note.title || '',
+    style: note.style ? { ...note.style } : { ...DEFAULT_NOTE_STYLE },
+    blocks: (note.blocks || []).map((b) => ({ ...b })),
+  };
 }
 
 export default function App() {
@@ -75,6 +95,34 @@ export default function App() {
   const blockActionsRef = useRef({});
   const sheetRef = useRef(null);
   const [focusedBlockId, setFocusedBlockId] = useState(null);
+  const focusedBlockIdRef = useRef(null);
+  focusedBlockIdRef.current = focusedBlockId;
+
+  const notesRef = useRef([]);
+  notesRef.current = notes;
+
+  const undoStackRef = useRef([]);
+  const redoStackRef = useRef([]);
+  const lastPushMetaRef = useRef({ time: 0, noteId: null, coalescingKey: null, mode: null });
+  const syncSeqRef = useRef(1);
+  const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
+
+  const lastClickInfoRef = useRef({ noteId: null, blockId: null, clientY: null, time: 0 });
+  const appActionRefs = useRef({});
+
+  const syncHistoryUi = useCallback(() => {
+    setHistoryState({
+      canUndo: undoStackRef.current.length > 0,
+      canRedo: redoStackRef.current.length > 0,
+    });
+  }, []);
+
+  const clearHistory = useCallback(() => {
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    lastPushMetaRef.current = { time: 0, noteId: null, coalescingKey: null, mode: null };
+    setHistoryState({ canUndo: false, canRedo: false });
+  }, []);
 
   const registerBlockActions = useCallback((blockId, actionsObj) => {
     if (actionsObj) {
@@ -84,62 +132,36 @@ export default function App() {
     }
   }, []);
 
-  // Global Keyboard Shortcuts
+  const handleFocusBlock = useCallback((blockId) => {
+    setFocusedBlockId(blockId);
+    focusedBlockIdRef.current = blockId;
+  }, []);
+
+  // Reset Undo/Redo stack and free inactive note image ObjectURLs on note switch
+  useEffect(() => {
+    if (!loaded) return;
+    clearHistory();
+    const curNote = notesRef.current.find((n) => n.id === activeNoteId) || null;
+    releaseInactiveMediaUrls(curNote);
+  }, [activeNoteId, loaded, clearHistory]);
+
+  // Global Keyboard Shortcuts (stable listener via ref to avoid re-attaching per keystroke)
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (shortcutsModalOpen) setShortcutsModalOpen(false);
-        else if (pasteModalOpen) setPasteModalOpen(false);
-        else if (storageModalOpen) setStorageModalOpen(false);
-        else if (sidebarOpen) setSidebarOpen(false);
-        return;
-      }
-
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key === '/') {
-        e.preventDefault();
-        setShortcutsModalOpen((v) => !v);
-        return;
-      }
-
-      const target = e.target;
-      const isEditing =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable);
-
-      if (!isEditing && e.key === '?') {
-        e.preventDefault();
-        setShortcutsModalOpen((v) => !v);
-        return;
-      }
-
-      if (e.altKey && !mod) {
-        const k = e.key.toLowerCase();
-        if (k === 's') {
-          e.preventDefault();
-          setSidebarOpen((v) => !v);
-        } else if (k === 'n') {
-          e.preventDefault();
-          setActiveView('editor');
-          handleCreateNote();
-        } else if (k === 'd' && activeView === 'editor') {
-          e.preventDefault();
-          handleAppendBlock('diagram');
-        } else if (k === 'i' && activeView === 'editor') {
-          e.preventDefault();
-          handleAppendBlock('image');
-        } else if (k === 't' && activeView === 'editor') {
-          e.preventDefault();
-          handleAppendBlock('table');
-        }
-      }
+      appActionRefs.current.handleGlobalKeyDown?.(e);
     };
-
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, []);
+
+  // Global Paste Image Listener (works anywhere on the page, not just inside TextBlock)
+  useEffect(() => {
+    const onPaste = (e) => {
+      appActionRefs.current.handleGlobalPaste?.(e);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
 
   // Load workspace & saved folder handle on startup
   useEffect(() => {
@@ -299,19 +321,118 @@ export default function App() {
   }, [effectiveTextBlock]);
 
   const updateActiveNote = useCallback(
-    (updater) => {
+    (updater, options = {}) => {
       if (!activeNoteId) return;
+      const prevNote = notesRef.current.find((n) => n.id === activeNoteId);
+      if (!prevNote) return;
+
+      const updatedRaw =
+        typeof updater === 'function' ? updater(prevNote) : { ...prevNote, ...updater };
+      if (!updatedRaw || updatedRaw === prevNote) return;
+
+      const historyMode = options.historyMode || 'checkpoint';
+      if (historyMode !== 'none') {
+        const now = Date.now();
+        const coalescingKey = options.coalescingKey || null;
+        const lastMeta = lastPushMetaRef.current;
+        const canCoalesce =
+          historyMode === 'typing' &&
+          lastMeta.mode === 'typing' &&
+          lastMeta.noteId === activeNoteId &&
+          lastMeta.coalescingKey === coalescingKey &&
+          now - lastMeta.time < 550 &&
+          undoStackRef.current.length > 0;
+
+        if (!canCoalesce) {
+          undoStackRef.current.push(makeNoteSnapshot(prevNote));
+          if (undoStackRef.current.length > MAX_UNDO_STEPS) {
+            undoStackRef.current.shift();
+          }
+          redoStackRef.current = [];
+        }
+        lastPushMetaRef.current = {
+          time: now,
+          noteId: activeNoteId,
+          coalescingKey,
+          mode: historyMode,
+        };
+        syncHistoryUi();
+      }
+
+      const nextNote = { ...updatedRaw, updatedAt: Date.now() };
       dirtyNoteIdsRef.current.add(activeNoteId);
-      setNotes((prev) =>
-        prev.map((n) => {
-          if (n.id !== activeNoteId) return n;
-          const updated = typeof updater === 'function' ? updater(n) : { ...n, ...updater };
-          return { ...updated, updatedAt: Date.now() };
-        })
-      );
+      const nextNotes = notesRef.current.map((n) => (n.id === activeNoteId ? nextNote : n));
+      notesRef.current = nextNotes;
+      setNotes(nextNotes);
+    },
+    [activeNoteId, syncHistoryUi]
+  );
+
+  const applyNoteSnapshot = useCallback(
+    (snapshot) => {
+      const currentNote = notesRef.current.find((n) => n.id === activeNoteId);
+      if (!currentNote || !snapshot) return;
+
+      const curBlockMap = new Map((currentNote.blocks || []).map((b) => [b.id, b]));
+      const restoredBlocks = (snapshot.blocks || []).map((b) => {
+        if (b.type !== 'text') return { ...b };
+        const existing = curBlockMap.get(b.id);
+        const textChanged =
+          !existing || existing.html !== b.html || existing.content !== b.content;
+        if (textChanged) {
+          syncSeqRef.current += 1;
+          return { ...b, syncToken: syncSeqRef.current };
+        }
+        return { ...b };
+      });
+
+      const nextNote = {
+        ...currentNote,
+        title: snapshot.title,
+        style: { ...DEFAULT_NOTE_STYLE, ...(snapshot.style || {}) },
+        blocks: restoredBlocks,
+        updatedAt: Date.now(),
+      };
+      dirtyNoteIdsRef.current.add(activeNoteId);
+      const nextNotes = notesRef.current.map((n) => (n.id === activeNoteId ? nextNote : n));
+      notesRef.current = nextNotes;
+      setNotes(nextNotes);
+      lastPushMetaRef.current = { time: 0, noteId: null, coalescingKey: null, mode: null };
     },
     [activeNoteId]
   );
+
+  const handleUndo = useCallback(() => {
+    if (!activeNoteId) return;
+    if (focusedBlockIdRef.current) {
+      blockActionsRef.current[focusedBlockIdRef.current]?.flushPending?.();
+    }
+    if (undoStackRef.current.length === 0) return;
+    const currentNote = notesRef.current.find((n) => n.id === activeNoteId);
+    if (!currentNote) return;
+
+    const targetSnap = undoStackRef.current.pop();
+    redoStackRef.current.push(makeNoteSnapshot(currentNote));
+    if (redoStackRef.current.length > MAX_UNDO_STEPS) {
+      redoStackRef.current.shift();
+    }
+    applyNoteSnapshot(targetSnap);
+    syncHistoryUi();
+  }, [activeNoteId, applyNoteSnapshot, syncHistoryUi]);
+
+  const handleRedo = useCallback(() => {
+    if (!activeNoteId || redoStackRef.current.length === 0) return;
+    const currentNote = notesRef.current.find((n) => n.id === activeNoteId);
+    if (!currentNote) return;
+
+    const nextSnap = redoStackRef.current.pop();
+    undoStackRef.current.push(makeNoteSnapshot(currentNote));
+    if (undoStackRef.current.length > MAX_UNDO_STEPS) {
+      undoStackRef.current.shift();
+    }
+    applyNoteSnapshot(nextSnap);
+    syncHistoryUi();
+  }, [activeNoteId, applyNoteSnapshot, syncHistoryUi]);
 
   // Subject CRUD
   const handleSelectSubject = (subjId) => {
@@ -365,8 +486,10 @@ export default function App() {
     const remainingSubs = subjects.filter((s) => s.id !== subjId);
     const remainingNotes = notes.filter((n) => n.subjectId !== subjId);
     fullSaveRef.current = true;
+    notesRef.current = remainingNotes;
     setSubjects(remainingSubs);
     setNotes(remainingNotes);
+    garbageCollectMediaIds(collectAllMediaIds(remainingNotes));
     if (activeSubjectId === subjId) {
       const nextSub = remainingSubs[0];
       setActiveSubjectId(nextSub?.id || null);
@@ -403,7 +526,9 @@ export default function App() {
     if (!window.confirm(`Delete note "${target?.title || 'Untitled'}"?`)) return;
     const remaining = notes.filter((n) => n.id !== noteId);
     deleteSingleNote(noteId);
+    notesRef.current = remaining;
     setNotes(remaining);
+    garbageCollectMediaIds(collectAllMediaIds(remaining));
     if (activeNoteId === noteId) {
       const next = remaining.find((n) => n.subjectId === activeSubjectId);
       setActiveNoteId(next?.id || null);
@@ -412,13 +537,21 @@ export default function App() {
 
   // Block operations (memoized for React.memo block isolation)
   const handleUpdateBlock = useCallback(
-    (updatedBlock) => {
-      updateActiveNote((note) => ({
-        ...note,
-        blocks: (note.blocks || []).map((b) =>
-          b.id === updatedBlock.id ? updatedBlock : b
-        ),
-      }));
+    (updatedBlock, meta = {}) => {
+      const mode =
+        meta.historyMode ||
+        (updatedBlock.type === 'text' || updatedBlock.type === 'sticky' || updatedBlock.type === 'table'
+          ? 'typing'
+          : 'checkpoint');
+      updateActiveNote(
+        (note) => ({
+          ...note,
+          blocks: (note.blocks || []).map((b) =>
+            b.id === updatedBlock.id ? updatedBlock : b
+          ),
+        }),
+        { historyMode: mode, coalescingKey: updatedBlock.id }
+      );
     },
     [updateActiveNote]
   );
@@ -428,12 +561,13 @@ export default function App() {
       updateActiveNote((note) => {
         const filtered = (note.blocks || []).filter((b) => b.id !== blockId);
         if (filtered.length === 0) {
+          syncSeqRef.current += 1;
           filtered.push({
             id: makeId('blk'),
             type: 'text',
             content: '',
             html: '',
-            syncToken: Date.now(),
+            syncToken: syncSeqRef.current,
           });
         }
         return { ...note, blocks: filtered };
@@ -458,15 +592,78 @@ export default function App() {
     [updateActiveNote]
   );
 
+  const getInsertIndexFromClientY = useCallback((clientY, blocks) => {
+    const blocksEl = sheetRef.current?.querySelector('.sheet-blocks');
+    if (!blocksEl || !Number.isFinite(clientY)) return blocks.length;
+    const nodes = Array.from(blocksEl.querySelectorAll('[data-block-id]'));
+    for (let i = 0; i < nodes.length; i++) {
+      const rect = nodes[i].getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) {
+        const id = nodes[i].getAttribute('data-block-id');
+        const idx = blocks.findIndex((b) => b.id === id);
+        return idx !== -1 ? idx : i;
+      }
+    }
+    return blocks.length;
+  }, []);
+
+  const insertImageAtTargetInfo = useCallback(
+    (refOrDataUrl, targetInfo = {}) => {
+      updateActiveNote((note) => {
+        const curBlocks = [...(note.blocks || [])];
+        if (targetInfo.emptyImageBlockId) {
+          const targetIdx = curBlocks.findIndex(
+            (b) => b.id === targetInfo.emptyImageBlockId && b.type === 'image' && !b.src
+          );
+          if (targetIdx !== -1) {
+            curBlocks[targetIdx] = { ...curBlocks[targetIdx], src: refOrDataUrl };
+            return { ...note, blocks: curBlocks };
+          }
+        }
+
+        const imgBlock = {
+          id: makeId('img'),
+          type: 'image',
+          src: refOrDataUrl,
+          size: 'md',
+          align: 'left',
+          wrap: 'none',
+          caption: '',
+        };
+
+        let insertIdx =
+          typeof targetInfo.insertIndex === 'number'
+            ? Math.max(0, Math.min(curBlocks.length, targetInfo.insertIndex))
+            : curBlocks.length;
+
+        const inserts = [imgBlock];
+        if (insertIdx === curBlocks.length) {
+          const last = curBlocks[curBlocks.length - 1];
+          if (!last || last.type !== 'text' || (last.content || '').trim() !== '') {
+            inserts.push({ id: makeId('blk'), type: 'text', content: '', html: '' });
+          }
+        }
+        curBlocks.splice(insertIdx, 0, ...inserts);
+        return { ...note, blocks: curBlocks };
+      });
+    },
+    [updateActiveNote]
+  );
+
   const insertBlockAtTextCursor = useCallback(
     (blockId, splitData, insertedBlock) => {
       updateActiveNote((note) => {
         const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
         if (idx === -1) return note;
         const target = note.blocks[idx];
-
         const nextBlocks = [...note.blocks];
-        if (splitData && splitData.afterText?.trim()) {
+        const pos = splitData?.position || (splitData?.afterText?.trim() ? 'split' : 'after');
+
+        if (pos === 'split' && splitData) {
+          syncSeqRef.current += 1;
+          const t1 = syncSeqRef.current;
+          syncSeqRef.current += 1;
+          const t2 = syncSeqRef.current;
           const afterBlock = {
             id: makeId('blk'),
             type: 'text',
@@ -474,7 +671,7 @@ export default function App() {
             fontSize: target.fontSize || null,
             content: splitData.afterText,
             html: splitData.afterHtml,
-            syncToken: Date.now(),
+            syncToken: t1,
           };
           nextBlocks.splice(
             idx,
@@ -483,11 +680,19 @@ export default function App() {
               ...target,
               content: splitData.beforeText,
               html: splitData.beforeHtml,
-              syncToken: Date.now() + 1,
+              syncToken: t2,
             },
             insertedBlock,
             afterBlock
           );
+        } else if (pos === 'before') {
+          nextBlocks.splice(idx, 0, insertedBlock);
+        } else if (pos === 'empty') {
+          const inserts = [insertedBlock];
+          if (idx === nextBlocks.length - 1) {
+            inserts.push({ id: makeId('blk'), type: 'text', content: '', html: '' });
+          }
+          nextBlocks.splice(idx, 1, ...inserts);
         } else {
           const inserts = [insertedBlock];
           if (idx === nextBlocks.length - 1) {
@@ -524,6 +729,7 @@ export default function App() {
         src: initialSrc,
         size: 'md',
         align: 'left',
+        wrap: 'none',
         caption: '',
       });
     },
@@ -680,12 +886,15 @@ export default function App() {
   const handleImportFromFolder = async () => {
     if (!folderHandle) return;
     try {
-      const data = await importFromLocalFolder(folderHandle);
+      const raw = await importFromLocalFolder(folderHandle);
+      const data = await offloadBackupNotesMedia(raw);
       fullSaveRef.current = true;
+      notesRef.current = data.notes;
       setSubjects(data.subjects);
       setNotes(data.notes);
       setActiveSubjectId(data.subjects[0]?.id || null);
       setActiveNoteId(data.notes[0]?.id || null);
+      garbageCollectMediaIds(collectAllMediaIds(data.notes));
       setFolderNeedsPermission(false);
       showToast(`Loaded ${data.notes.length} notes from "${folderHandle.name}"!`);
     } catch (err) {
@@ -707,15 +916,18 @@ export default function App() {
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(reader.result);
-        const clean = sanitizeWorkspaceBackup(parsed);
+        const sanitized = sanitizeWorkspaceBackup(parsed);
+        const clean = await offloadBackupNotesMedia(sanitized);
         fullSaveRef.current = true;
+        notesRef.current = clean.notes;
         setSubjects(clean.subjects);
         setNotes(clean.notes);
         setActiveSubjectId(clean.subjects[0]?.id || null);
         setActiveNoteId(clean.notes[0]?.id || null);
+        garbageCollectMediaIds(collectAllMediaIds(clean.notes));
         showToast(`Restored ${clean.notes.length} notes from backup file!`);
       } catch (err) {
         showToast(err?.message || 'Could not parse JSON backup file.');
@@ -733,9 +945,17 @@ export default function App() {
     }
   };
 
-  const handlePrintPdf = (mode = 'paginated') => {
+  const handlePrintPdf = async (mode = 'paginated') => {
     document.getElementById('zywrite-print-page-style')?.remove();
     document.body.classList.remove('print-single-page', 'print-book-spread');
+
+    // Warm up active note's IndexedDB image ObjectURLs before printing
+    const mediaRefs = (activeNote?.blocks || [])
+      .map((b) => (b.type === 'image' ? b.src : b.type === 'diagram' ? b.backgroundImage : null))
+      .filter((s) => isMediaRef(s));
+    if (mediaRefs.length > 0) {
+      await Promise.all(mediaRefs.map((ref) => resolveMediaDisplayUrl(ref).catch(() => null)));
+    }
 
     const styleEl = document.createElement('style');
     styleEl.id = 'zywrite-print-page-style';
@@ -772,6 +992,113 @@ export default function App() {
         window.print();
       });
     });
+  };
+
+  appActionRefs.current.handleGlobalKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      if (shortcutsModalOpen) setShortcutsModalOpen(false);
+      else if (pasteModalOpen) setPasteModalOpen(false);
+      else if (storageModalOpen) setStorageModalOpen(false);
+      else if (sidebarOpen) setSidebarOpen(false);
+      return;
+    }
+
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === '/') {
+      e.preventDefault();
+      setShortcutsModalOpen((v) => !v);
+      return;
+    }
+
+    const target = e.target;
+    const inModal = Boolean(target?.closest?.('.modal-card'));
+    const inSidebar = Boolean(target?.closest?.('.sidebar'));
+    const modalsClosed = !pasteModalOpen && !storageModalOpen && !shortcutsModalOpen;
+
+    if (mod && activeView === 'editor' && modalsClosed && !inModal && !inSidebar) {
+      const keyLower = e.key.toLowerCase();
+      if (keyLower === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+      if (keyLower === 'y' || (keyLower === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+    }
+
+    const isEditing =
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.isContentEditable);
+
+    if (!isEditing && e.key === '?') {
+      e.preventDefault();
+      setShortcutsModalOpen((v) => !v);
+      return;
+    }
+
+    if (e.altKey && !mod) {
+      const k = e.key.toLowerCase();
+      if (k === 's') {
+        e.preventDefault();
+        setSidebarOpen((v) => !v);
+      } else if (k === 'n') {
+        e.preventDefault();
+        setActiveView('editor');
+        handleCreateNote();
+      } else if (k === 'd' && activeView === 'editor') {
+        e.preventDefault();
+        handleAppendBlock('diagram');
+      } else if (k === 'i' && activeView === 'editor') {
+        e.preventDefault();
+        handleAppendBlock('image');
+      } else if (k === 't' && activeView === 'editor') {
+        e.preventDefault();
+        handleAppendBlock('table');
+      }
+    }
+  };
+
+  appActionRefs.current.handleGlobalPaste = (e) => {
+    if (e.defaultPrevented || activeView !== 'editor' || !activeNote) return;
+    if (pasteModalOpen || storageModalOpen || shortcutsModalOpen) return;
+    const target = e.target;
+    if (target?.closest?.('.sidebar') || target?.closest?.('.modal-card')) return;
+
+    const imageFile = extractClipboardImageFile(e.clipboardData);
+    if (!imageFile) return;
+
+    e.preventDefault();
+    const curBlocks = activeNote.blocks || [];
+    const clickInfo = lastClickInfoRef.current;
+
+    let targetInfo = { insertIndex: curBlocks.length };
+    if (clickInfo.noteId === activeNote.id && clickInfo.blockId) {
+      const clickedBlock = curBlocks.find((b) => b.id === clickInfo.blockId);
+      if (clickedBlock?.type === 'image' && !clickedBlock.src) {
+        targetInfo = { emptyImageBlockId: clickedBlock.id };
+      } else if (Number.isFinite(clickInfo.clientY)) {
+        targetInfo = { insertIndex: getInsertIndexFromClientY(clickInfo.clientY, curBlocks) };
+      }
+    } else if (
+      clickInfo.noteId === activeNote.id &&
+      Number.isFinite(clickInfo.clientY)
+    ) {
+      targetInfo = { insertIndex: getInsertIndexFromClientY(clickInfo.clientY, curBlocks) };
+    } else if (focusedBlockIdRef.current) {
+      const idx = curBlocks.findIndex((b) => b.id === focusedBlockIdRef.current);
+      if (idx !== -1) {
+        targetInfo = { insertIndex: idx + 1 };
+      }
+    }
+
+    processAndStoreImageFile(imageFile)
+      .then((refOrDataUrl) => insertImageAtTargetInfo(refOrDataUrl, targetInfo))
+      .catch((err) => window.alert(err?.message || 'Could not paste image.'));
   };
 
   if (!loaded) {
@@ -862,6 +1189,10 @@ export default function App() {
               folderName={folderHandle?.name || null}
               installPromptEvent={installPromptEvent}
               onInstallPwa={handleInstallPwa}
+              canUndo={historyState.canUndo}
+              canRedo={historyState.canRedo}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
             />
 
             <main className="workspace-scroll has-format-dock">
@@ -887,7 +1218,56 @@ export default function App() {
               </button>
             </div>
           ) : (
-            <article ref={sheetRef} className={`notebook-sheet paper-${noteStyle.paperId}`}>
+            <article
+              ref={sheetRef}
+              className={`notebook-sheet paper-${noteStyle.paperId}`}
+              onMouseDown={(e) => {
+                const blockEl = e.target?.closest?.('[data-block-id]');
+                lastClickInfoRef.current = {
+                  noteId: activeNoteId,
+                  blockId: blockEl ? blockEl.getAttribute('data-block-id') : null,
+                  clientY: e.clientY,
+                  time: Date.now(),
+                };
+              }}
+              onDragOver={(e) => {
+                const types = Array.from(e.dataTransfer?.types || []);
+                if (types.includes('Files') || types.includes('text/zywrite-block-id')) {
+                  e.preventDefault();
+                }
+              }}
+              onDrop={(e) => {
+                const movedBlockId = e.dataTransfer?.getData('text/zywrite-block-id');
+                if (movedBlockId) {
+                  e.preventDefault();
+                  const dropY = e.clientY;
+                  updateActiveNote((note) => {
+                    const arr = [...(note.blocks || [])];
+                    const fromIdx = arr.findIndex((b) => b.id === movedBlockId);
+                    if (fromIdx === -1) return note;
+                    let targetIdx = getInsertIndexFromClientY(dropY, arr);
+                    const [item] = arr.splice(fromIdx, 1);
+                    if (targetIdx > fromIdx) targetIdx -= 1;
+                    arr.splice(Math.max(0, Math.min(arr.length, targetIdx)), 0, item);
+                    return { ...note, blocks: arr };
+                  });
+                  return;
+                }
+                const droppedFile = e.dataTransfer?.files?.[0];
+                if (droppedFile && droppedFile.type?.startsWith('image/')) {
+                  e.preventDefault();
+                  const insertIndex = getInsertIndexFromClientY(
+                    e.clientY,
+                    activeNote?.blocks || []
+                  );
+                  processAndStoreImageFile(droppedFile)
+                    .then((refOrDataUrl) =>
+                      insertImageAtTargetInfo(refOrDataUrl, { insertIndex })
+                    )
+                    .catch((err) => window.alert(err?.message || 'Could not add image.'));
+                }
+              }}
+            >
               <PaperSvgBackdrop paperId={noteStyle.paperId} />
               {/* Subject & Date Header on Paper */}
               <div className="sheet-meta-bar">
@@ -927,7 +1307,12 @@ export default function App() {
                 style={{ fontFamily: fontMeta.family, color: inkMeta.hex }}
                 placeholder="Write Note Title..."
                 value={activeNote.title || ''}
-                onChange={(e) => updateActiveNote({ title: e.target.value })}
+                onChange={(e) =>
+                  updateActiveNote(
+                    { title: e.target.value },
+                    { historyMode: 'typing', coalescingKey: 'title' }
+                  )
+                }
               />
 
               {/* Blocks (Text, Diagrams, Sticky Notes) */}
@@ -943,6 +1328,7 @@ export default function App() {
                         key={block.id}
                         block={block}
                         fontFamily={fontMeta.family}
+                        onFocusBlock={handleFocusBlock}
                         onChange={handleUpdateBlock}
                         onDelete={handleDeleteBlock}
                         onMoveUp={handleMoveBlock}
@@ -960,6 +1346,7 @@ export default function App() {
                         block={block}
                         fontFamily={fontMeta.family}
                         humanize={noteStyle.humanize}
+                        onFocusBlock={handleFocusBlock}
                         onChange={handleUpdateBlock}
                         onDelete={handleDeleteBlock}
                         onMoveUp={handleMoveBlock}
@@ -978,6 +1365,7 @@ export default function App() {
                         fontFamily={fontMeta.family}
                         inkHex={inkMeta.hex}
                         humanize={noteStyle.humanize}
+                        onFocusBlock={handleFocusBlock}
                         onChange={handleUpdateBlock}
                         onDelete={handleDeleteBlock}
                         onMoveUp={handleMoveBlock}
@@ -997,6 +1385,7 @@ export default function App() {
                         inkHex={inkMeta.hex}
                         fontSize={noteStyle.fontSize}
                         humanize={noteStyle.humanize}
+                        onFocusBlock={handleFocusBlock}
                         onChange={handleUpdateBlock}
                         onDelete={handleDeleteBlock}
                         onMoveUp={handleMoveBlock}
@@ -1017,7 +1406,7 @@ export default function App() {
                       paperId={noteStyle.paperId}
                       humanize={noteStyle.humanize}
                       isFocused={effectiveTextBlock?.id === block.id}
-                      onFocusBlock={setFocusedBlockId}
+                      onFocusBlock={handleFocusBlock}
                       registerActions={registerBlockActions}
                       onChange={handleUpdateBlock}
                       onInsertDiagramAtCursor={handleInsertDiagramAtCursor}

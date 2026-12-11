@@ -1,12 +1,19 @@
 import React, { useEffect, useRef } from 'react';
 import PaperSvgBackdrop from './PaperSvgBackdrop';
 import { HANDWRITING_FONTS, INK_COLORS } from '../constants/styles';
+import { useMediaUrl } from '../utils/useMediaUrl';
 import {
   buildSafeDomFragment,
   plainTextToSafeHtml,
   sanitizeRichHtml,
   htmlToPlainText,
 } from '../utils/sanitizeHtml';
+
+function BookMediaImage({ src, alt, className }) {
+  const url = useMediaUrl(src);
+  if (!url) return null;
+  return <img src={url} alt={alt} className={className} />;
+}
 
 function SafeHtmlBlock({ html, className, style }) {
   const ref = useRef(null);
@@ -354,7 +361,7 @@ export default function BookPrintView({
               if (blk.type === 'image' && blk.src) {
                 return (
                   <div key={blk.id} className="book-image-box">
-                    <img
+                    <BookMediaImage
                       src={blk.src}
                       alt={blk.caption || 'Image'}
                       className="book-attached-img"
