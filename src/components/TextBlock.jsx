@@ -584,6 +584,10 @@ const TextBlock = memo(function TextBlock({
           ref={editorRef}
           contentEditable
           suppressContentEditableWarning
+          role="textbox"
+          aria-multiline="true"
+          aria-label="Handwritten note editor"
+          tabIndex={0}
           className={`handwritten-rich-editor ${humanize ? 'human-ink-feel' : ''}`}
           style={{
             fontFamily: effectiveFontMeta.family,

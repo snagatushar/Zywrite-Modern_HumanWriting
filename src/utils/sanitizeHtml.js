@@ -47,35 +47,49 @@ export function escapeHtml(str) {
 
 /**
  * Converts plain text (including legacy ==highlight== markers) into safe HTML
- * using linear indexOf scanning (no regex backtracking).
+ * using strict per-line O(n) linear scanning (no quadratic search or backtracking).
  */
 export function plainTextToSafeHtml(text) {
   if (typeof text !== 'string' || !text) return '';
   const escaped = escapeHtml(text);
+  const lines = escaped.split('\n');
+  const outLines = [];
 
-  const parts = [];
-  let cursor = 0;
-  while (cursor < escaped.length) {
-    const start = escaped.indexOf('==', cursor);
-    if (start === -1) {
-      parts.push(escaped.slice(cursor));
-      break;
-    }
-    const lineEnd = escaped.indexOf('\n', start + 2);
-    const end = escaped.indexOf('==', start + 2);
-    if (end === -1 || (lineEnd !== -1 && end > lineEnd) || end === start + 2) {
-      parts.push(escaped.slice(cursor, start + 2));
-      cursor = start + 2;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.includes('==')) {
+      outLines.push(line);
       continue;
     }
-    parts.push(escaped.slice(cursor, start));
-    parts.push('<span style="background-color: rgba(253, 224, 71, 0.65);">');
-    parts.push(escaped.slice(start + 2, end));
-    parts.push('</span>');
-    cursor = end + 2;
+
+    const parts = [];
+    let cursor = 0;
+    while (cursor < line.length) {
+      const start = line.indexOf('==', cursor);
+      if (start === -1) {
+        parts.push(line.slice(cursor));
+        break;
+      }
+      const end = line.indexOf('==', start + 2);
+      if (end === -1) {
+        parts.push(line.slice(cursor));
+        break;
+      }
+      if (end === start + 2) {
+        parts.push(line.slice(cursor, start + 2));
+        cursor = start + 2;
+        continue;
+      }
+      parts.push(line.slice(cursor, start));
+      parts.push('<span style="background-color: rgba(253, 224, 71, 0.65);">');
+      parts.push(line.slice(start + 2, end));
+      parts.push('</span>');
+      cursor = end + 2;
+    }
+    outLines.push(parts.join(''));
   }
 
-  return parts.join('').replace(/\n/g, '<br>');
+  return outLines.join('<br>');
 }
 
 function buildCleanedNode(node, state, depth) {

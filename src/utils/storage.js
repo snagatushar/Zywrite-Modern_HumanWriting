@@ -371,9 +371,23 @@ function isBase64String(str) {
   return true;
 }
 
-function safeStr(val, maxLen = 500, fallback = '') {
+const MAX_BACKUP_NOTES = 2000;
+const MAX_BACKUP_BLOCKS_TOTAL = 10000;
+const MAX_BACKUP_ELEMENTS_TOTAL = 40000;
+const MAX_BACKUP_POINTS_TOTAL = 500000;
+const MAX_BACKUP_CHARS_TOTAL = 20000000;
+
+function safeStr(val, maxLen = 500, fallback = '', budget = null) {
   if (typeof val !== 'string') return fallback;
-  return val.slice(0, maxLen);
+  let limit = maxLen;
+  if (budget) {
+    const remaining = MAX_BACKUP_CHARS_TOTAL - budget.chars;
+    if (remaining <= 0) return '';
+    limit = Math.min(limit, remaining);
+  }
+  const sliced = val.slice(0, limit);
+  if (budget) budget.chars += sliced.length;
+  return sliced;
 }
 
 function safeNum(val, min, max, fallback) {
@@ -382,8 +396,12 @@ function safeNum(val, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
-function sanitizeDiagramElement(el) {
+function sanitizeDiagramElement(el, budget = null) {
   if (!el || typeof el !== 'object' || Array.isArray(el)) return null;
+  if (budget) {
+    if (budget.elements >= MAX_BACKUP_ELEMENTS_TOTAL) return null;
+    budget.elements += 1;
+  }
   const allowedTools = new Set([
     'pen',
     'highlighter',
@@ -398,17 +416,22 @@ function sanitizeDiagramElement(el) {
   if (!allowedTools.has(el.tool)) return null;
 
   const clean = {
-    id: safeStr(el.id, 64, `el-${Date.now()}`),
+    id: safeStr(el.id, 64, `el-${Date.now()}`, budget),
     tool: el.tool,
     color: SAFE_HEX_RE.test(el.color) ? el.color : '#1d4ed8',
     width: safeNum(el.width, 0.5, 20, 2.5),
   };
 
   if (Array.isArray(el.points)) {
-    clean.points = el.points
-      .slice(0, 10000)
+    const maxPts = budget
+      ? Math.min(2000, Math.max(0, MAX_BACKUP_POINTS_TOTAL - budget.points))
+      : 2000;
+    const pts = el.points
+      .slice(0, maxPts)
       .filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
       .map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+    if (budget) budget.points += pts.length;
+    clean.points = pts;
   }
   if (el.start && Number.isFinite(Number(el.start.x)) && Number.isFinite(Number(el.start.y))) {
     clean.start = { x: Number(el.start.x), y: Number(el.start.y) };
@@ -417,14 +440,17 @@ function sanitizeDiagramElement(el) {
     clean.end = { x: Number(el.end.x), y: Number(el.end.y) };
   }
   if (typeof el.text === 'string') {
-    clean.text = el.text.slice(0, 500);
+    clean.text = safeStr(el.text, 500, '', budget);
   }
   return clean;
 }
 
-function sanitizeImageDataUrl(val) {
+function sanitizeImageDataUrl(val, budget = null) {
   if (isMediaRef(val)) return val;
   if (typeof val !== 'string' || val.length > MAX_IMAGE_DATA_URL_LEN) {
+    return null;
+  }
+  if (budget && budget.chars + val.length > MAX_BACKUP_CHARS_TOTAL) {
     return null;
   }
   const markerIdx = val.indexOf(';base64,');
@@ -432,12 +458,18 @@ function sanitizeImageDataUrl(val) {
   const prefix = val.slice(0, markerIdx).toLowerCase();
   if (!ALLOWED_IMAGE_PREFIXES.has(prefix)) return null;
   const payload = val.slice(markerIdx + 8);
-  return isBase64String(payload) ? val : null;
+  if (!isBase64String(payload)) return null;
+  if (budget) budget.chars += val.length;
+  return val;
 }
 
-function sanitizeBlock(blk) {
+function sanitizeBlock(blk, budget = null) {
   if (!blk || typeof blk !== 'object' || Array.isArray(blk)) return null;
-  const id = safeStr(blk.id, 64, `blk-${Date.now()}`);
+  if (budget) {
+    if (budget.blocks >= MAX_BACKUP_BLOCKS_TOTAL) return null;
+    budget.blocks += 1;
+  }
+  const id = safeStr(blk.id, 64, `blk-${Date.now()}`, budget);
 
   if (blk.type === 'text') {
     return {
@@ -448,27 +480,37 @@ function sanitizeBlock(blk) {
         blk.fontSize !== undefined && blk.fontSize !== null
           ? safeNum(blk.fontSize, 12, 56, null)
           : null,
-      content: safeStr(blk.content, 200000, ''),
-      html: typeof blk.html === 'string' ? sanitizeRichHtml(blk.html.slice(0, 400000)) : null,
+      content: safeStr(blk.content, 200000, '', budget),
+      html:
+        typeof blk.html === 'string'
+          ? sanitizeRichHtml(safeStr(blk.html, 400000, '', budget))
+          : null,
     };
   }
 
   if (blk.type === 'table') {
     const headers = Array.isArray(blk.headers)
-      ? blk.headers.slice(0, 6).map((h) => safeStr(h, 80, 'Column'))
+      ? blk.headers.slice(0, 6).map((h) => safeStr(h, 80, 'Column', budget))
       : ['Advantages', 'Disadvantages'];
-    const colCount = Math.max(2, headers.length);
-    const rows = Array.isArray(blk.rows)
-      ? blk.rows.slice(0, 100).map((r) =>
-          Array.isArray(r)
-            ? Array.from({ length: colCount }, (_, idx) => safeStr(r[idx], 4000, ''))
-            : Array.from({ length: colCount }, () => '')
-        )
-      : [['', '']];
+    const safeColCount = Math.min(6, Math.max(2, headers.length));
+    const rows = [];
+    if (Array.isArray(blk.rows)) {
+      const cappedRows = blk.rows.slice(0, 100);
+      for (const r of cappedRows) {
+        const rowArr = Array.isArray(r) ? r : [];
+        const cleanRow = [];
+        for (let c = 0; c < safeColCount; c++) {
+          cleanRow.push(safeStr(rowArr[c], 4000, '', budget));
+        }
+        rows.push(cleanRow);
+      }
+    } else {
+      rows.push(Array.from({ length: safeColCount }, () => ''));
+    }
     return {
       id,
       type: 'table',
-      title: safeStr(blk.title, 160, 'Advantages vs Disadvantages'),
+      title: safeStr(blk.title, 160, 'Advantages vs Disadvantages', budget),
       headers,
       rows,
     };
@@ -480,23 +522,26 @@ function sanitizeBlock(blk) {
       id,
       type: 'sticky',
       color: allowedColors.has(blk.color) ? blk.color : 'yellow',
-      label: safeStr(blk.label, 160, ''),
-      content: safeStr(blk.content, 20000, ''),
+      label: safeStr(blk.label, 160, '', budget),
+      content: safeStr(blk.content, 20000, '', budget),
     };
   }
 
   if (blk.type === 'diagram') {
-    const backgroundImage = sanitizeImageDataUrl(blk.backgroundImage);
+    const backgroundImage = sanitizeImageDataUrl(blk.backgroundImage, budget);
 
     const elements = Array.isArray(blk.elements)
-      ? blk.elements.slice(0, 2000).map(sanitizeDiagramElement).filter(Boolean)
+      ? blk.elements
+          .slice(0, 2000)
+          .map((el) => sanitizeDiagramElement(el, budget))
+          .filter(Boolean)
       : [];
 
     return {
       id,
       type: 'diagram',
       height: safeNum(blk.height, 180, 700, 270),
-      caption: safeStr(blk.caption, 300, ''),
+      caption: safeStr(blk.caption, 300, '', budget),
       sketchy: blk.sketchy !== false,
       backgroundImage,
       elements,
@@ -510,11 +555,11 @@ function sanitizeBlock(blk) {
     return {
       id,
       type: 'image',
-      src: sanitizeImageDataUrl(blk.src),
+      src: sanitizeImageDataUrl(blk.src, budget),
       size: allowedSizes.has(blk.size) ? blk.size : 'md',
       align: allowedAligns.has(blk.align) ? blk.align : 'center',
       wrap: allowedWraps.has(blk.wrap) ? blk.wrap : 'none',
-      caption: safeStr(blk.caption, 300, ''),
+      caption: safeStr(blk.caption, 300, '', budget),
     };
   }
 
@@ -523,7 +568,7 @@ function sanitizeBlock(blk) {
 
 /**
  * Strictly validates and sanitizes imported workspace backups to prevent
- * prototype pollution, malformed state, or unsafe data URI injection.
+ * prototype pollution, CWE-400 resource exhaustion, or unsafe data URI injection.
  */
 export function sanitizeWorkspaceBackup(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -533,29 +578,34 @@ export function sanitizeWorkspaceBackup(raw) {
     throw new Error('Backup must contain subjects and notes arrays.');
   }
 
+  const budget = { blocks: 0, elements: 0, points: 0, chars: 0 };
+
   const subjects = raw.subjects
     .slice(0, 200)
     .filter((s) => s && typeof s === 'object' && !Array.isArray(s))
     .map((s) => ({
-      id: safeStr(s.id, 64, `subj-${Date.now()}`),
-      name: safeStr(s.name, 100, 'Untitled Subject'),
+      id: safeStr(s.id, 64, `subj-${Date.now()}`, budget),
+      name: safeStr(s.name, 100, 'Untitled Subject', budget),
       color: SAFE_HEX_RE.test(s.color) ? s.color : '#2563eb',
-      icon: safeStr(s.icon, 16, '📘'),
+      icon: safeStr(s.icon, 16, '📘', budget),
       createdAt: safeNum(s.createdAt, 0, 9999999999999, Date.now()),
     }));
 
   const notes = raw.notes
-    .slice(0, 2000)
+    .slice(0, MAX_BACKUP_NOTES)
     .filter((n) => n && typeof n === 'object' && !Array.isArray(n))
     .map((n) => {
       const styleObj = n.style && typeof n.style === 'object' ? n.style : {};
       const blocks = Array.isArray(n.blocks)
-        ? n.blocks.slice(0, 500).map(sanitizeBlock).filter(Boolean)
+        ? n.blocks
+            .slice(0, 500)
+            .map((b) => sanitizeBlock(b, budget))
+            .filter(Boolean)
         : [];
       return {
-        id: safeStr(n.id, 64, `note-${Date.now()}`),
-        subjectId: safeStr(n.subjectId, 64, subjects[0]?.id || 'subj-default'),
-        title: safeStr(n.title, 200, 'Untitled Note'),
+        id: safeStr(n.id, 64, `note-${Date.now()}`, budget),
+        subjectId: safeStr(n.subjectId, 64, subjects[0]?.id || 'subj-default', budget),
+        title: safeStr(n.title, 200, 'Untitled Note', budget),
         createdAt: safeNum(n.createdAt, 0, 9999999999999, Date.now()),
         updatedAt: safeNum(n.updatedAt, 0, 9999999999999, Date.now()),
         style: {
