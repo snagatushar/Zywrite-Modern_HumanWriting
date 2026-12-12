@@ -137,17 +137,22 @@ export function humanizePastedText(rawText) {
 /**
  * Generates subtle deterministic micro-jitter for a block so "Humanize Feel"
  * gives organic pen-on-paper imperfection without jumping around as you type.
+ * Rotation is disabled for multi-line text blocks so long pages never drift
+ * across the left margin line.
  */
-export function getHumanMicroStyle(seedString, enabled) {
+export function getHumanMicroStyle(seedString, enabled, options = {}) {
   if (!enabled) return {};
   let hash = 0;
   const s = String(seedString || '').slice(0, 64);
   for (let i = 0; i < s.length; i++) {
     hash = (hash * 31 + s.charCodeAt(i)) % 997;
   }
-  const tilt = ((hash % 9) - 4) * 0.08;
-  const offsetX = ((hash % 7) - 3) * 0.5;
-  return {
-    transform: `rotate(${tilt.toFixed(2)}deg) translateX(${offsetX.toFixed(1)}px)`,
-  };
+  const offsetX = (hash % 5) * 0.45; // 0px..+1.8px (never negative into left margin)
+  if (options.allowRotate) {
+    const tilt = ((hash % 9) - 4) * 0.08;
+    return {
+      transform: `rotate(${tilt.toFixed(2)}deg) translateX(${offsetX.toFixed(1)}px)`,
+    };
+  }
+  return offsetX > 0 ? { transform: `translateX(${offsetX.toFixed(1)}px)` } : {};
 }

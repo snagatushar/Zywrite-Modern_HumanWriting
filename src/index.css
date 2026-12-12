@@ -789,6 +789,7 @@ textarea {
   box-shadow: 0 12px 38px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);
   padding: 34px 44px 56px 76px;
   position: relative;
+  overflow-x: hidden;
 }
 
 .paper-svg-backdrop {
@@ -841,6 +842,7 @@ textarea {
   position: relative;
   z-index: 1;
   min-height: calc(var(--rule-h, 32px) * 4);
+  padding-left: 6px;
 }
 
 .paper-grid {
@@ -1617,7 +1619,7 @@ textarea {
 /* Responsive */
 @media (max-width: 900px) {
   .notebook-sheet {
-    padding: 24px 20px 44px 36px;
+    padding: 24px 20px 44px 44px;
   }
 
   .paper-ruled {
@@ -1631,9 +1633,9 @@ textarea {
   }
 
   .paper-ruled .ruled-lines-wrapper {
-    margin-left: -36px;
+    margin-left: -44px;
     margin-right: -20px;
-    padding-left: 36px;
+    padding-left: 44px;
     padding-right: 20px;
   }
 
@@ -2037,13 +2039,20 @@ textarea {
 /* Rich ContentEditable Handwritten Editor */
 .handwritten-rich-editor {
   width: 100%;
+  max-width: 100%;
   min-height: 64px;
   outline: none;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
   letter-spacing: 0.015em;
   padding: 0;
   cursor: text;
+}
+
+.handwritten-rich-editor > * {
+  max-width: 100%;
+  margin-left: 0;
 }
 
 .handwritten-rich-editor:empty::before {

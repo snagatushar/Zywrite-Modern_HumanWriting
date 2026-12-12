@@ -17,7 +17,7 @@ const StickyBlock = memo(function StickyBlock({
 }) {
   const colorMeta =
     HIGHLIGHT_COLORS.find((c) => c.id === block.color) || HIGHLIGHT_COLORS[0];
-  const microStyle = getHumanMicroStyle(block.id, humanize);
+  const microStyle = getHumanMicroStyle(block.id, humanize, { allowRotate: true });
 
   return (
     <div

@@ -57,7 +57,7 @@ const ImageBlock = memo(function ImageBlock({
   const align = block.align || 'left';
   const wrap = block.wrap || 'none';
   const sizeMeta = SIZE_OPTIONS.find((s) => s.id === sizeKey) || SIZE_OPTIONS[1];
-  const microStyle = getHumanMicroStyle(block.id, humanize);
+  const microStyle = getHumanMicroStyle(block.id, humanize, { allowRotate: true });
 
   const handleFile = (file) => {
     validateAndReadImageFile(
