@@ -16,7 +16,11 @@ import {
   Layers,
   Keyboard,
 } from 'lucide-react';
-import { SHORTCUT_GROUPS } from './ShortcutsModal';
+import {
+  detectClientOs,
+  getShortcutGroupsForOs,
+  OS_SHORTCUT_TABS,
+} from './ShortcutsModal';
 
 const KEY_FEATURES = [
   { icon: BookOpen, text: 'Subject-wise notebook organization' },
@@ -40,7 +44,10 @@ const TECH_STACK = [
 ];
 
 export default function AboutPage({ onBack, onOpenSidebar }) {
-  const [imgSrc, setImgSrc] = useState('/S.NagaTushar.png');
+  const [imgSrc, setImgSrc] = useState('./S.NagaTushar.png');
+  const [osTab, setOsTab] = useState(detectClientOs);
+
+  const shortcutGroups = getShortcutGroupsForOs(osTab);
 
   return (
     <div className="about-page-wrap">
@@ -76,8 +83,8 @@ export default function AboutPage({ onBack, onOpenSidebar }) {
               alt="S. Naga Tushar — Creator of Zywrite"
               className="creator-photo"
               onError={() => {
-                if (imgSrc !== '/creator.svg') {
-                  setImgSrc('/creator.svg');
+                if (imgSrc !== './creator.svg') {
+                  setImgSrc('./creator.svg');
                 }
               }}
             />
@@ -179,14 +186,28 @@ export default function AboutPage({ onBack, onOpenSidebar }) {
           </section>
         </div>
 
-        {/* Keyboard Shortcuts Reference */}
+        {/* Keyboard Shortcuts Reference (All OS) */}
         <section className="about-card">
           <div className="card-title-icon">
             <Keyboard size={19} className="accent-icon" />
-            <h3>Keyboard Shortcuts</h3>
+            <h3>Keyboard Shortcuts (All Operating Systems)</h3>
+          </div>
+          <div className="os-tabs-row" role="tablist" aria-label="Shortcut OS">
+            {OS_SHORTCUT_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={osTab === tab.id}
+                className={`os-tab-btn ${osTab === tab.id ? 'active' : ''}`}
+                onClick={() => setOsTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
           <div className="shortcuts-grid">
-            {SHORTCUT_GROUPS.map((group) => (
+            {shortcutGroups.map((group) => (
               <div key={group.title} className="shortcut-group-card">
                 <h4>{group.title}</h4>
                 <div className="shortcut-list">

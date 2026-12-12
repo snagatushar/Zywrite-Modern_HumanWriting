@@ -16,6 +16,7 @@ import {
   Keyboard,
   Undo2,
   Redo2,
+  Download,
 } from 'lucide-react';
 import { HANDWRITING_FONTS, INK_COLORS, PAPER_STYLES } from '../constants/styles';
 
@@ -31,6 +32,7 @@ export default function Toolbar({
   onPrintPdf,
   onOpenStorageModal,
   onOpenShortcuts,
+  onOpenInstallGuide,
   onOpenAbout,
   sidebarOpen,
   onToggleSidebar,
@@ -325,6 +327,16 @@ export default function Toolbar({
         >
           <Keyboard size={14} />
           <span>Shortcuts</span>
+        </button>
+
+        <button
+          type="button"
+          className="tool-pill"
+          onClick={onOpenInstallGuide}
+          title="Install Guide, App Downloads & PC Commands (All OS)"
+        >
+          <Download size={14} />
+          <span>Install Guide</span>
         </button>
 
         <button

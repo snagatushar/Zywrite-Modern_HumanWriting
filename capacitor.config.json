@@ -1,0 +1,8 @@
+{
+  "appId": "com.zywrite.notes",
+  "appName": "Zywrite",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

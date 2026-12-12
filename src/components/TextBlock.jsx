@@ -494,12 +494,22 @@ const TextBlock = memo(function TextBlock({
 
   const handleEditorKeyDown = (e) => {
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'h') {
+    if (!mod) return;
+    const code = e.code;
+    const key = e.key.toLowerCase();
+
+    if (e.shiftKey && (code === 'KeyH' || key === 'h')) {
       e.preventDefault();
       applyHighlight('rgba(253, 224, 71, 0.55)');
-    } else if (mod && e.shiftKey && e.key.toLowerCase() === 'u') {
+    } else if (e.shiftKey && (code === 'KeyU' || key === 'u')) {
       e.preventDefault();
       toggleWavyUnderline();
+    } else if (!e.shiftKey && (code === 'KeyB' || key === 'b')) {
+      e.preventDefault();
+      toggleBold();
+    } else if (!e.shiftKey && (code === 'KeyU' || key === 'u')) {
+      e.preventDefault();
+      toggleUnderline();
     }
   };
 

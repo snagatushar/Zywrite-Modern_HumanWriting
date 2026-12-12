@@ -13,6 +13,7 @@ import BookPrintView, { buildBookSpreads } from './components/BookPrintView';
 import PasteWizardModal from './components/PasteWizardModal';
 import StorageModal from './components/StorageModal';
 import ShortcutsModal from './components/ShortcutsModal';
+import InstallGuidePage from './components/InstallGuidePage';
 import AboutPage from './components/AboutPage';
 import {
   DEFAULT_NOTE_STYLE,
@@ -1004,7 +1005,7 @@ export default function App() {
     }
 
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key === '/') {
+    if (mod && (e.key === '/' || e.code === 'Slash')) {
       e.preventDefault();
       setShortcutsModalOpen((v) => !v);
       return;
@@ -1016,13 +1017,18 @@ export default function App() {
     const modalsClosed = !pasteModalOpen && !storageModalOpen && !shortcutsModalOpen;
 
     if (mod && activeView === 'editor' && modalsClosed && !inModal && !inSidebar) {
+      const code = e.code;
       const keyLower = e.key.toLowerCase();
-      if (keyLower === 'z' && !e.shiftKey) {
+      if ((code === 'KeyZ' || keyLower === 'z') && !e.shiftKey) {
         e.preventDefault();
         handleUndo();
         return;
       }
-      if (keyLower === 'y' || (keyLower === 'z' && e.shiftKey)) {
+      if (
+        code === 'KeyY' ||
+        keyLower === 'y' ||
+        ((code === 'KeyZ' || keyLower === 'z') && e.shiftKey)
+      ) {
         e.preventDefault();
         handleRedo();
         return;
@@ -1041,22 +1047,24 @@ export default function App() {
       return;
     }
 
+    // Use e.code so Option+Letter shortcuts work reliably on macOS too
     if (e.altKey && !mod) {
+      const code = e.code;
       const k = e.key.toLowerCase();
-      if (k === 's') {
+      if (code === 'KeyS' || k === 's') {
         e.preventDefault();
         setSidebarOpen((v) => !v);
-      } else if (k === 'n') {
+      } else if (code === 'KeyN' || k === 'n') {
         e.preventDefault();
         setActiveView('editor');
         handleCreateNote();
-      } else if (k === 'd' && activeView === 'editor') {
+      } else if ((code === 'KeyD' || k === 'd') && activeView === 'editor') {
         e.preventDefault();
         handleAppendBlock('diagram');
-      } else if (k === 'i' && activeView === 'editor') {
+      } else if ((code === 'KeyI' || k === 'i') && activeView === 'editor') {
         e.preventDefault();
         handleAppendBlock('image');
-      } else if (k === 't' && activeView === 'editor') {
+      } else if ((code === 'KeyT' || k === 't') && activeView === 'editor') {
         e.preventDefault();
         handleAppendBlock('table');
       }
@@ -1144,6 +1152,10 @@ export default function App() {
           setActiveView((v) => (v === 'about' ? 'editor' : 'about'));
           setSidebarOpen(false);
         }}
+        onOpenInstallGuide={() => {
+          setActiveView((v) => (v === 'install' ? 'editor' : 'install'));
+          setSidebarOpen(false);
+        }}
         activeView={activeView}
         folderName={folderHandle?.name || null}
         storageBackend={storageBackend}
@@ -1164,6 +1176,13 @@ export default function App() {
             onBack={() => setActiveView('editor')}
             onOpenSidebar={() => setSidebarOpen(true)}
           />
+        ) : activeView === 'install' ? (
+          <InstallGuidePage
+            onBack={() => setActiveView('editor')}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            installPromptEvent={installPromptEvent}
+            onInstallPwa={handleInstallPwa}
+          />
         ) : (
           <>
             <Toolbar
@@ -1183,6 +1202,7 @@ export default function App() {
               onPrintPdf={handlePrintPdf}
               onOpenStorageModal={() => setStorageModalOpen(true)}
               onOpenShortcuts={() => setShortcutsModalOpen(true)}
+              onOpenInstallGuide={() => setActiveView('install')}
               onOpenAbout={() => setActiveView('about')}
               sidebarOpen={sidebarOpen}
               onToggleSidebar={() => setSidebarOpen((v) => !v)}
@@ -1495,6 +1515,10 @@ export default function App() {
         onImportJsonFile={handleImportJsonFile}
         installPromptEvent={installPromptEvent}
         onInstallPwa={handleInstallPwa}
+        onOpenInstallGuide={() => {
+          setStorageModalOpen(false);
+          setActiveView('install');
+        }}
       />
 
       <ShortcutsModal

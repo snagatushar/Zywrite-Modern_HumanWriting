@@ -9,6 +9,7 @@ import {
   BookOpen,
   X,
   Info,
+  Download,
 } from 'lucide-react';
 import { SUBJECT_COLORS, SUBJECT_ICONS } from '../constants/styles';
 
@@ -24,6 +25,7 @@ export default function Sidebar({
   onCreateNote,
   onDeleteNote,
   onOpenStorageModal,
+  onOpenInstallGuide,
   onOpenAbout,
   activeView,
   folderName,
@@ -266,6 +268,15 @@ export default function Sidebar({
               Sync / Backup
             </div>
           </div>
+        </button>
+
+        <button
+          type="button"
+          className={`about-nav-btn ${activeView === 'install' ? 'active' : ''}`}
+          onClick={onOpenInstallGuide}
+        >
+          <Download size={15} />
+          <span>Install Guide &amp; Apps</span>
         </button>
 
         <button

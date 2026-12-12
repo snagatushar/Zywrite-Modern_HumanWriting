@@ -28,6 +28,7 @@ export default function StorageModal({
   onImportJsonFile,
   installPromptEvent,
   onInstallPwa,
+  onOpenInstallGuide,
 }) {
   const fileInputRef = useRef(null);
   const fsSupported = isFileSystemSupported();
@@ -135,18 +136,26 @@ export default function StorageModal({
               <h4>3. Install as Native Desktop App (PWA)</h4>
             </div>
             <p>
-              Once deployed on Vercel, you can install Zywrite onto Windows/Mac with zero extra
-              software — it opens in its own window and works 100% offline.
+              Install Zywrite onto Windows, macOS, Linux, or Android — it opens in its own
+              offline window with zero backend required.
             </p>
-            {installPromptEvent ? (
-              <button type="button" className="btn-primary small" onClick={onInstallPwa}>
-                <Laptop size={14} />
-                <span>Install Zywrite on This PC</span>
-              </button>
-            ) : (
-              <div className="pwa-hint">
-                In Chrome or Edge, click the <strong>Install icon</strong> in the right side of the
-                address bar (or Menu → Save and Share → Install page as app).
+            <div className="folder-btn-row">
+              {installPromptEvent && (
+                <button type="button" className="btn-primary small" onClick={onInstallPwa}>
+                  <Laptop size={14} />
+                  <span>Install Zywrite Now</span>
+                </button>
+              )}
+              {onOpenInstallGuide && (
+                <button type="button" className="btn-secondary small" onClick={onOpenInstallGuide}>
+                  <span>All-OS Install Guide &amp; Commands</span>
+                </button>
+              )}
+            </div>
+            {!installPromptEvent && (
+              <div className="pwa-hint" style={{ marginTop: 8 }}>
+                In Chrome/Edge, click the <strong>Install icon</strong> in the address bar (Safari
+                Mac: File → Add to Dock; Mobile: Share / ⋮ → Add to Home screen).
               </div>
             )}
           </div>

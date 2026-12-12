@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Zywrite</string>
+    <string name="title_activity_main">Zywrite</string>
+    <string name="package_name">com.zywrite.notes</string>
+    <string name="custom_url_scheme">com.zywrite.notes</string>
+</resources>
