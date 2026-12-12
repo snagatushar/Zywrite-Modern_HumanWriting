@@ -86,7 +86,7 @@ const TableBlock = memo(function TableBlock({
     <div
       data-block-id={block.id}
       className="note-table-card"
-      onMouseDown={() => onFocusBlock?.(block.id)}
+      onFocusCapture={() => onFocusBlock?.(block.id)}
     >
       <div className="table-toolbar no-print">
         <div className="table-preset-row">

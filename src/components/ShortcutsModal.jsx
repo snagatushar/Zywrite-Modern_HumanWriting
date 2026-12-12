@@ -106,8 +106,14 @@ export default function ShortcutsModal({ isOpen, onClose }) {
   const groups = getShortcutGroupsForOs(osTab);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop">
+      <button
+        type="button"
+        className="modal-backdrop-hit"
+        aria-label="Close keyboard shortcuts"
+        onClick={onClose}
+      />
+      <dialog open className="modal-card modal-wide" aria-modal="true">
         <div className="modal-header">
           <div className="modal-title-row">
             <Keyboard size={18} className="accent-icon" />
@@ -161,7 +167,7 @@ export default function ShortcutsModal({ isOpen, onClose }) {
             Got it
           </button>
         </div>
-      </div>
+      </dialog>
     </div>
   );
 }

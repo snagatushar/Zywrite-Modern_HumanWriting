@@ -36,8 +36,14 @@ export default function StorageModal({
   if (!isOpen) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop">
+      <button
+        type="button"
+        className="modal-backdrop-hit"
+        aria-label="Close storage settings"
+        onClick={onClose}
+      />
+      <dialog open className="modal-card modal-wide" aria-modal="true">
         <div className="modal-header">
           <div className="modal-title-row">
             <HardDrive size={18} className="accent-icon" />
@@ -199,7 +205,7 @@ export default function StorageModal({
         </div>
 
         {syncMessage && <div className="sync-toast">{syncMessage}</div>}
-      </div>
+      </dialog>
     </div>
   );
 }

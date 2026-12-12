@@ -167,7 +167,7 @@ export default function App() {
   // Load workspace & saved folder handle on startup
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       const ws = await loadWorkspace();
       if (cancelled) return;
 
@@ -224,8 +224,8 @@ export default function App() {
   // Persist active selection
   useEffect(() => {
     if (!loaded) return;
-    if (activeSubjectId) setMetaValue('activeSubjectId', activeSubjectId);
-    if (activeNoteId) setMetaValue('activeNoteId', activeNoteId);
+    if (activeSubjectId) void setMetaValue('activeSubjectId', activeSubjectId);
+    if (activeNoteId) void setMetaValue('activeNoteId', activeNoteId);
   }, [activeSubjectId, activeNoteId, loaded]);
 
   // Incremental Auto-save to IndexedDB + optional PC Folder
@@ -490,7 +490,7 @@ export default function App() {
     notesRef.current = remainingNotes;
     setSubjects(remainingSubs);
     setNotes(remainingNotes);
-    garbageCollectMediaIds(collectAllMediaIds(remainingNotes));
+    void garbageCollectMediaIds(collectAllMediaIds(remainingNotes));
     if (activeSubjectId === subjId) {
       const nextSub = remainingSubs[0];
       setActiveSubjectId(nextSub?.id || null);
@@ -526,10 +526,10 @@ export default function App() {
     const target = notes.find((n) => n.id === noteId);
     if (!window.confirm(`Delete note "${target?.title || 'Untitled'}"?`)) return;
     const remaining = notes.filter((n) => n.id !== noteId);
-    deleteSingleNote(noteId);
+    void deleteSingleNote(noteId);
     notesRef.current = remaining;
     setNotes(remaining);
-    garbageCollectMediaIds(collectAllMediaIds(remaining));
+    void garbageCollectMediaIds(collectAllMediaIds(remaining));
     if (activeNoteId === noteId) {
       const next = remaining.find((n) => n.subjectId === activeSubjectId);
       setActiveNoteId(next?.id || null);
@@ -895,7 +895,7 @@ export default function App() {
       setNotes(data.notes);
       setActiveSubjectId(data.subjects[0]?.id || null);
       setActiveNoteId(data.notes[0]?.id || null);
-      garbageCollectMediaIds(collectAllMediaIds(data.notes));
+      await garbageCollectMediaIds(collectAllMediaIds(data.notes));
       setFolderNeedsPermission(false);
       showToast(`Loaded ${data.notes.length} notes from "${folderHandle.name}"!`);
     } catch (err) {
@@ -928,7 +928,7 @@ export default function App() {
         setNotes(clean.notes);
         setActiveSubjectId(clean.subjects[0]?.id || null);
         setActiveNoteId(clean.notes[0]?.id || null);
-        garbageCollectMediaIds(collectAllMediaIds(clean.notes));
+        await garbageCollectMediaIds(collectAllMediaIds(clean.notes));
         showToast(`Restored ${clean.notes.length} notes from backup file!`);
       } catch (err) {
         showToast(err?.message || 'Could not parse JSON backup file.');
@@ -1164,8 +1164,10 @@ export default function App() {
       />
 
       {sidebarOpen && (
-        <div
+        <button
+          type="button"
           className="sidebar-backdrop no-print"
+          aria-label="Close sidebar"
           onClick={() => setSidebarOpen(false)}
         />
       )}

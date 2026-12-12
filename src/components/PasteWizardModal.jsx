@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Sparkles, SplitSquareVertical } from 'lucide-react';
 import { humanizePastedText } from '../utils/humanizer';
 import { plainTextToSafeHtml } from '../utils/sanitizeHtml';
@@ -8,6 +8,13 @@ export default function PasteWizardModal({ isOpen, onClose, onInsertBlocks }) {
   const [rawText, setRawText] = useState('');
   const [cleanFormatting, setCleanFormatting] = useState(true);
   const [splitParagraphs, setSplitParagraphs] = useState(true);
+  const textareaRef = useRef(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      textareaRef.current?.focus();
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -39,8 +46,14 @@ export default function PasteWizardModal({ isOpen, onClose, onInsertBlocks }) {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop">
+      <button
+        type="button"
+        className="modal-backdrop-hit"
+        aria-label="Close paste wizard"
+        onClick={onClose}
+      />
+      <dialog open className="modal-card" aria-modal="true">
         <div className="modal-header">
           <div className="modal-title-row">
             <Sparkles size={18} className="accent-icon" />
@@ -58,8 +71,8 @@ export default function PasteWizardModal({ isOpen, onClose, onInsertBlocks }) {
         </p>
 
         <textarea
+          ref={textareaRef}
           className="paste-wizard-textarea"
-          autoFocus
           rows={10}
           maxLength={200000}
           placeholder="Paste your text here (Ctrl+V)..."
@@ -110,7 +123,7 @@ export default function PasteWizardModal({ isOpen, onClose, onInsertBlocks }) {
             Replace Note Content
           </button>
         </div>
-      </div>
+      </dialog>
     </div>
   );
 }

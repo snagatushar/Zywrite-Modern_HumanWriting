@@ -129,7 +129,7 @@ function buildCleanedNode(node, state, depth) {
       el.style.color = style.color.trim();
     }
     if (style.fontSize && style.fontSize.length <= 16 && SAFE_SIZE_RE.test(style.fontSize.trim())) {
-      const px = parseFloat(style.fontSize);
+      const px = Number.parseFloat(style.fontSize);
       if (px >= 10 && px <= 72) {
         el.style.fontSize = `${px}px`;
       }

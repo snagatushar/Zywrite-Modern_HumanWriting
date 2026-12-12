@@ -23,7 +23,7 @@ const StickyBlock = memo(function StickyBlock({
     <div
       data-block-id={block.id}
       className="sticky-note-card"
-      onMouseDown={() => onFocusBlock?.(block.id)}
+      onFocusCapture={() => onFocusBlock?.(block.id)}
       style={{
         backgroundColor: colorMeta.rgba,
         borderLeft: `4px solid ${colorMeta.border}`,

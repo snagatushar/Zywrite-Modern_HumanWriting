@@ -83,8 +83,13 @@ textarea {
 .sidebar-backdrop {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
   background: rgba(15, 23, 42, 0.42);
   z-index: 40;
+  cursor: pointer;
 }
 
 .sidebar-brand {
@@ -289,13 +294,27 @@ textarea {
 .subject-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
+  gap: 4px;
+  padding: 4px 6px 4px 8px;
   border-radius: 7px;
   border-left: 3px solid transparent;
-  cursor: pointer;
   font-size: 13.5px;
   transition: background 0.15s;
+}
+
+.subject-select-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: none;
+  padding: 3px 2px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .subject-item:hover {
@@ -389,11 +408,31 @@ textarea {
 }
 
 .note-list-item {
-  padding: 9px 10px;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px 6px 6px 10px;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid transparent;
+}
+
+.note-select-btn {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
+}
+
+.note-del-btn {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .note-list-item:hover {
@@ -1397,7 +1436,24 @@ textarea {
   z-index: 60;
 }
 
+.modal-backdrop-hit {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+  z-index: 0;
+}
+
 .modal-card {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  border: none;
+  color: inherit;
   background: #fff;
   border-radius: 14px;
   width: 100%;
@@ -2869,6 +2925,7 @@ textarea {
 }
 
 .image-drop-placeholder {
+  width: 100%;
   border: 1.5px dashed #93c5fd;
   border-radius: 8px;
   background: #f8fafc;
@@ -2879,6 +2936,7 @@ textarea {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+  font: inherit;
 }
 
 .image-drop-placeholder:hover {

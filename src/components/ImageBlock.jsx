@@ -81,12 +81,10 @@ const ImageBlock = memo(function ImageBlock({
   return (
     <div
       data-block-id={block.id}
-      tabIndex={!block.src ? 0 : undefined}
       className={`note-image-bare ${wrapClass} ${!block.src ? 'is-empty' : ''} ${
         dragActive ? 'drag-over' : ''
       }`}
-      onMouseDown={() => onFocusBlock?.(block.id)}
-      onFocus={() => onFocusBlock?.(block.id)}
+      onFocusCapture={() => onFocusBlock?.(block.id)}
       onPaste={handlePasteInsideSlot}
       onDragOver={(e) => {
         const types = Array.from(e.dataTransfer?.types || []);
@@ -134,7 +132,8 @@ const ImageBlock = memo(function ImageBlock({
               <Trash2 size={14} />
             </button>
           </div>
-          <div
+          <button
+            type="button"
             className="image-drop-placeholder"
             onClick={() => fileInputRef.current?.click()}
           >
@@ -143,7 +142,7 @@ const ImageBlock = memo(function ImageBlock({
             <div className="drop-sub">
               PNG, JPG, WebP, GIF (max 5 MB) · Tip: Paste screenshots directly with Ctrl+V
             </div>
-          </div>
+          </button>
         </div>
       ) : (
         <>

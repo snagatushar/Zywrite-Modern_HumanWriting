@@ -293,6 +293,7 @@ const DiagramBlock = memo(function DiagramBlock({
   const canvasRef = useRef(null);
   const bgImgRef = useRef(null);
   const fileInputRef = useRef(null);
+  const textPromptInputRef = useRef(null);
   const bgUrl = useMediaUrl(block.backgroundImage);
 
   const [tool, setTool] = useState('pen');
@@ -305,6 +306,12 @@ const DiagramBlock = memo(function DiagramBlock({
 
   const draftRef = useRef(null);
   const rafRef = useRef(null);
+
+  useEffect(() => {
+    if (textPrompt) {
+      textPromptInputRef.current?.focus();
+    }
+  }, [textPrompt]);
 
   const elements = block.elements || [];
   const sketchy = block.sketchy !== false;
@@ -394,6 +401,7 @@ const DiagramBlock = memo(function DiagramBlock({
 
   const handlePointerDown = (e) => {
     if (e.button && e.button !== 0) return;
+    onFocusBlock?.(block.id);
     const pt = getCoords(e);
 
     if (tool === 'text') {
@@ -508,7 +516,7 @@ const DiagramBlock = memo(function DiagramBlock({
     <div
       data-block-id={block.id}
       className="note-diagram-card"
-      onMouseDown={() => onFocusBlock?.(block.id)}
+      onFocusCapture={() => onFocusBlock?.(block.id)}
     >
       <div className="diagram-toolbar no-print">
         <div className="diagram-tool-group">
@@ -710,8 +718,8 @@ const DiagramBlock = memo(function DiagramBlock({
             }}
           >
             <input
+              ref={textPromptInputRef}
               type="text"
-              autoFocus
               placeholder="Type label & press Enter..."
               style={{ fontFamily, color }}
               value={textPrompt.value}

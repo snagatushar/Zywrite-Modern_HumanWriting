@@ -82,7 +82,8 @@ const TextBlock = memo(function TextBlock({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [block.id, block.syncToken]);
 
-  const emitChangeImmediate = (meta = { historyMode: 'checkpoint' }) => {
+  const emitChangeImmediate = (meta) => {
+    const historyMode = meta?.historyMode || 'checkpoint';
     if (emitTimerRef.current) {
       clearTimeout(emitTimerRef.current);
       emitTimerRef.current = null;
@@ -99,7 +100,7 @@ const TextBlock = memo(function TextBlock({
         html: rawHtml,
         content: plain,
       },
-      meta
+      { historyMode }
     );
   };
 
@@ -593,7 +594,6 @@ const TextBlock = memo(function TextBlock({
           }}
           data-placeholder="Paste text or screenshots (Ctrl+V), or write here..."
           onFocus={() => onFocusBlock(block.id)}
-          onMouseDown={() => onFocusBlock(block.id)}
           onInput={emitChange}
           onKeyDown={handleEditorKeyDown}
           onPaste={handlePaste}

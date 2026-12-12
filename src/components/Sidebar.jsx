@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   FolderPlus,
   FilePlus2,
@@ -38,6 +38,13 @@ export default function Sidebar({
   const [newSubName, setNewSubName] = useState('');
   const [newSubColor, setNewSubColor] = useState(SUBJECT_COLORS[0]);
   const [newSubIcon, setNewSubIcon] = useState(SUBJECT_ICONS[0]);
+  const newSubInputRef = useRef(null);
+
+  useEffect(() => {
+    if (showNewSubject) {
+      newSubInputRef.current?.focus();
+    }
+  }, [showNewSubject]);
 
   const activeSubject = subjects.find((s) => s.id === activeSubjectId) || subjects[0];
 
@@ -104,8 +111,8 @@ export default function Sidebar({
         {showNewSubject && (
           <form className="new-subject-form" onSubmit={handleAddSubject}>
             <input
+              ref={newSubInputRef}
               type="text"
-              autoFocus
               placeholder="Subject name (e.g. Chemistry)"
               value={newSubName}
               onChange={(e) => setNewSubName(e.target.value)}
@@ -157,20 +164,22 @@ export default function Sidebar({
                 key={subj.id}
                 className={`subject-item ${isActive ? 'active' : ''}`}
                 style={isActive ? { borderLeftColor: subj.color } : undefined}
-                onClick={() => onSelectSubject(subj.id)}
               >
-                <span className="subj-icon">{subj.icon || '📘'}</span>
-                <span className="subj-name">{subj.name}</span>
-                <span className="subj-count">{count}</span>
+                <button
+                  type="button"
+                  className="subject-select-btn"
+                  onClick={() => onSelectSubject(subj.id)}
+                >
+                  <span className="subj-icon">{subj.icon || '📘'}</span>
+                  <span className="subj-name">{subj.name}</span>
+                  <span className="subj-count">{count}</span>
+                </button>
                 {subjects.length > 1 && (
                   <button
                     type="button"
                     className="item-del-btn"
                     title="Delete subject & its notes"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteSubject(subj.id);
-                    }}
+                    onClick={() => onDeleteSubject(subj.id)}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -224,30 +233,32 @@ export default function Sidebar({
                 <div
                   key={note.id}
                   className={`note-list-item ${isActive ? 'active' : ''}`}
-                  onClick={() => {
-                    onSelectNote(note.id);
-                    onClose();
-                  }}
                 >
-                  <div className="note-item-top">
-                    <span className="note-item-title">{note.title || 'Untitled Note'}</span>
-                    <button
-                      type="button"
-                      className="item-del-btn"
-                      title="Delete note"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteNote(note.id);
-                      }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                  <div className="note-item-preview">{previewText.slice(0, 64)}</div>
-                  <div className="note-item-meta">
-                    {new Date(note.updatedAt || Date.now()).toLocaleDateString()} ·{' '}
-                    {note.blocks?.filter((b) => b.type === 'diagram').length || 0} diagrams
-                  </div>
+                  <button
+                    type="button"
+                    className="note-select-btn"
+                    onClick={() => {
+                      onSelectNote(note.id);
+                      onClose();
+                    }}
+                  >
+                    <div className="note-item-top">
+                      <span className="note-item-title">{note.title || 'Untitled Note'}</span>
+                    </div>
+                    <div className="note-item-preview">{previewText.slice(0, 64)}</div>
+                    <div className="note-item-meta">
+                      {new Date(note.updatedAt || Date.now()).toLocaleDateString()} ·{' '}
+                      {note.blocks?.filter((b) => b.type === 'diagram').length || 0} diagrams
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="item-del-btn note-del-btn"
+                    title="Delete note"
+                    onClick={() => onDeleteNote(note.id)}
+                  >
+                    <Trash2 size={13} />
+                  </button>
                 </div>
               );
             })
