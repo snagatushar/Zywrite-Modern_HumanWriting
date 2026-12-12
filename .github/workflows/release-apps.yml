@@ -41,7 +41,7 @@ jobs:
         run: ${{ matrix.cmd }} -- --publish never
 
       - name: Upload desktop artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b86f43607fa02 # v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: zywrite-${{ matrix.os }}
           path: |
@@ -82,15 +82,22 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew --write-verification-metadata sha256 assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk ../Zywrite-Android.apk
 
       - name: Upload Android APK artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b86f43607fa02 # v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: zywrite-android-apk
           path: Zywrite-Android.apk
           if-no-files-found: error
+
+      - name: Upload Gradle verification metadata
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-gradle-verification
+          path: android/gradle/verification-metadata.xml
+          if-no-files-found: ignore
 
   publish-release:
     name: Publish GitHub Release
@@ -110,5 +117,11 @@ jobs:
       - name: Attach installers to GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          files: artifacts/*
+          files: |
+            artifacts/*.exe
+            artifacts/*.dmg
+            artifacts/*.zip
+            artifacts/*.AppImage
+            artifacts/*.deb
+            artifacts/*.apk
           generate_release_notes: true
