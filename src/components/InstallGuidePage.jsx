@@ -10,80 +10,142 @@ import {
   Check,
   Laptop,
   HardDrive,
+  FolderOpen,
+  FolderSync,
+  ShieldCheck,
+  FileText,
+  ExternalLink,
 } from 'lucide-react';
 import { detectClientOs, OS_SHORTCUT_TABS } from './ShortcutsModal';
 
 const REPO_URL = 'https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git';
-const RELEASES_URL = 'https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases';
+const RELEASES_LATEST_URL =
+  'https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/latest';
+const RELEASE_DL_BASE =
+  'https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0';
+
+const RELEASE_DOWNLOADS = [
+  {
+    id: 'win-setup',
+    label: 'Windows Installer (.exe)',
+    sub: 'Windows 10 / 11 (x64)',
+    href: `${RELEASE_DL_BASE}/Zywrite.Setup.1.0.0.exe`,
+    icon: Monitor,
+  },
+  {
+    id: 'win-port',
+    label: 'Windows Portable (.exe)',
+    sub: 'Run without installing',
+    href: `${RELEASE_DL_BASE}/Zywrite.1.0.0.exe`,
+    icon: Monitor,
+  },
+  {
+    id: 'mac-arm',
+    label: 'macOS Apple Silicon (.dmg)',
+    sub: 'M1 / M2 / M3 / M4 Macs',
+    href: `${RELEASE_DL_BASE}/Zywrite-1.0.0-arm64.dmg`,
+    icon: Monitor,
+  },
+  {
+    id: 'mac-intel',
+    label: 'macOS Intel (.dmg)',
+    sub: 'Intel x64 Macs',
+    href: `${RELEASE_DL_BASE}/Zywrite-1.0.0.dmg`,
+    icon: Monitor,
+  },
+  {
+    id: 'linux-deb',
+    label: 'Linux Debian / Ubuntu (.deb)',
+    sub: 'APT / Ubuntu / Pop!_OS / Mint',
+    href: `${RELEASE_DL_BASE}/zywrite_1.0.0_amd64.deb`,
+    icon: Monitor,
+  },
+  {
+    id: 'linux-appimage',
+    label: 'Linux AppImage',
+    sub: 'Universal (Fedora / Arch / Any)',
+    href: `${RELEASE_DL_BASE}/Zywrite-1.0.0.AppImage`,
+    icon: Monitor,
+  },
+  {
+    id: 'android-apk',
+    label: 'Android App (.apk)',
+    sub: 'Android 7.0+ phones & tablets',
+    href: `${RELEASE_DL_BASE}/Zywrite-Android.apk`,
+    icon: Smartphone,
+  },
+];
 
 const INSTALL_GUIDES = {
   windows: {
     label: 'Windows (10 / 11)',
-    browserSteps: [
-      'Open Zywrite in Chrome or Microsoft Edge.',
-      'Click the Install button in the top toolbar (or the ⊕ icon in the address bar).',
-      'Or download Zywrite Setup 1.0.0.exe (or portable Zywrite 1.0.0.exe) from GitHub Releases.',
+    steps: [
+      'Browser App (Fastest): Open Zywrite in Chrome or Microsoft Edge and click Install in the top toolbar (or the ⊕ icon in the address bar).',
+      'Desktop Installer: Download Zywrite Setup 1.0.0.exe above, run the installer, and launch Zywrite from your Start Menu or Desktop.',
+      'Portable Option: Download Zywrite 1.0.0.exe to run directly from any folder or USB drive with zero installation.',
     ],
     commands: [
       {
-        title: 'Build & Package Windows Installer (.exe) via PowerShell',
+        title: 'Build from Source on Windows (PowerShell)',
         code: `git clone ${REPO_URL}\ncd Zywrite-Modern_HumanWriting\nnpm install\nnpm run dist:win`,
       },
       {
-        title: 'Run Desktop App Directly or Launch Built Installer',
-        code: `npm run electron\n# Or run generated installer:\n.\\release\\"Zywrite Setup 1.0.0.exe"`,
+        title: 'Run Desktop App or Generated Installer',
+        code: `npm run electron\n# Or launch built installer:\n.\\release\\"Zywrite Setup 1.0.0.exe"`,
       },
     ],
   },
   mac: {
     label: 'macOS (Apple Silicon & Intel)',
-    browserSteps: [
-      'In Chrome/Edge: click Install in the toolbar. In Safari: File → Add to Dock…',
-      'Or download Zywrite .dmg from GitHub Releases and drag Zywrite to Applications.',
-      'If macOS blocks an unsigned open-source build on first launch, run the xattr command below or allow it under System Settings → Privacy & Security → Open Anyway.',
+    steps: [
+      'Desktop App: Download the .dmg for Apple Silicon (M1–M4) or Intel above, open it, and drag Zywrite into your Applications folder.',
+      'First-Time Open (Unsigned App Notice): Because Zywrite is community open-source without a paid Apple Developer certificate, right-click Zywrite in Applications → Open (or run the terminal command below once).',
+      'Browser Web App: In Safari, choose File → Add to Dock…; in Chrome or Edge, click Install in the address bar.',
     ],
     commands: [
       {
-        title: 'Build & Package macOS (.dmg) via Terminal (zsh)',
-        code: `git clone ${REPO_URL}\ncd Zywrite-Modern_HumanWriting\nnpm install\nnpm run dist:mac`,
+        title: 'Allow Unsigned Open-Source App in Applications (If Prompted)',
+        code: `xattr -cr /Applications/Zywrite.app\nopen /Applications/Zywrite.app`,
       },
       {
-        title: 'Allow Opening Unsigned App in Applications (if prompted)',
-        code: `xattr -cr /Applications/Zywrite.app\nopen /Applications/Zywrite.app`,
+        title: 'Build from Source on macOS (Terminal)',
+        code: `git clone ${REPO_URL}\ncd Zywrite-Modern_HumanWriting\nnpm install\nnpm run dist:mac`,
       },
     ],
   },
   linux: {
     label: 'Linux (Ubuntu / Debian / Fedora / Arch)',
-    browserSteps: [
-      'In Chrome/Edge/Brave: click Install in the toolbar (or Menu → Save and Share → Install).',
-      'Or download .AppImage or .deb directly from GitHub Releases.',
+    steps: [
+      'Ubuntu / Debian: Download zywrite_1.0.0_amd64.deb and install it with your package manager or the apt command below.',
+      'Any Linux Distro: Download Zywrite-1.0.0.AppImage, make it executable (chmod +x), and double-click or run it directly.',
+      'Browser Web App: Open Zywrite in Chrome, Edge, or Brave and click Install in the toolbar or address bar.',
     ],
     commands: [
       {
-        title: 'Build Linux Packages (.AppImage & .deb)',
-        code: `git clone ${REPO_URL}\ncd Zywrite-Modern_HumanWriting\nnpm install\nnpm run dist:linux`,
+        title: 'Install .deb or Run .AppImage',
+        code: `# Debian / Ubuntu:\nsudo apt install ./zywrite_1.0.0_amd64.deb\n\n# Universal AppImage (any distro):\nchmod +x Zywrite-1.0.0.AppImage && ./Zywrite-1.0.0.AppImage`,
       },
       {
-        title: 'Install .deb (Debian/Ubuntu) or Run .AppImage (Any Distro)',
-        code: `# Debian / Ubuntu:\nsudo apt install ./release/*.deb\n\n# Universal AppImage:\nchmod +x release/*.AppImage && ./release/*.AppImage`,
+        title: 'Build from Source on Linux',
+        code: `git clone ${REPO_URL}\ncd Zywrite-Modern_HumanWriting\nnpm install\nnpm run dist:linux`,
       },
     ],
   },
   android: {
-    label: 'Android / iOS Mobile',
-    browserSteps: [
-      'Android Chrome: tap ⋮ menu → Install app / Add to Home screen, or install Zywrite-Android.apk from Releases.',
-      'iPhone / iPad Safari: tap Share button → Add to Home Screen for full offline app mode.',
+    label: 'Android & iOS Mobile',
+    steps: [
+      'Android APK: Download Zywrite-Android.apk above, open it on your phone, and allow "Install unknown apps" if prompted.',
+      'Android Browser (PWA): Open Zywrite in Chrome, tap ⋮ → Install app (or Add to Home screen) for instant offline access.',
+      'iPhone / iPad: Open Zywrite in Safari, tap the Share button, and choose Add to Home Screen.',
     ],
     commands: [
       {
-        title: 'Build Android APK (Requires JDK 21 + Android SDK)',
-        code: `git clone ${REPO_URL}\ncd Zywrite-Modern_HumanWriting\nnpm install\nnpm run build:android\ncd android && ./gradlew assembleDebug`,
+        title: 'Install APK via USB Debugging (ADB)',
+        code: `adb install Zywrite-Android.apk`,
       },
       {
-        title: 'Install Built APK via ADB USB Debugging',
-        code: `adb install android/app/build/outputs/apk/debug/app-debug.apk`,
+        title: 'Build Android APK from Source (Requires JDK 21 & Android SDK)',
+        code: `git clone ${REPO_URL}\ncd Zywrite-Modern_HumanWriting\nnpm install\nnpm run build:android\ncd android && ./gradlew assembleDebug`,
       },
     ],
   },
@@ -94,6 +156,7 @@ export default function InstallGuidePage({
   onOpenSidebar,
   installPromptEvent,
   onInstallPwa,
+  onOpenStorageModal,
 }) {
   const [osTab, setOsTab] = useState(detectClientOs);
   const [copiedId, setCopiedId] = useState(null);
@@ -128,10 +191,11 @@ export default function InstallGuidePage({
 
         <section className="about-hero">
           <div className="about-badge">Windows · macOS · Linux · Android · Web PWA</div>
-          <h1>Install Guide &amp; App Downloads</h1>
+          <h1>Install Guide &amp; Local Storage Setup</h1>
           <p className="about-lead">
-            Run <strong>Zywrite</strong> right in your browser or install it permanently on your
-            PC, Mac, Linux machine, or phone for fast offline access with local storage.
+            Use <strong>Zywrite</strong> right in your browser or install it permanently as a
+            standalone offline app. All your subjects, handwritten notes, diagrams, and images stay
+            stored privately on your own device.
           </p>
           {installPromptEvent && (
             <div style={{ marginTop: 14 }}>
@@ -143,67 +207,49 @@ export default function InstallGuidePage({
           )}
         </section>
 
+        {/* Download Installers */}
         {!isDesktopApp && (
           <section className="about-card download-apps-card">
             <div className="card-title-icon">
               <Download size={19} className="accent-icon" />
-              <h3>Download Standalone App Installers</h3>
+              <h3>Download Standalone Apps (v1.0.0)</h3>
             </div>
             <p>
-              Prefer a native installer without opening a browser tab? Download the package for
-              your operating system from{' '}
-              <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">
-                GitHub Releases
+              Choose the installer for your operating system below, or view all builds and SHA-256
+              checksums on{' '}
+              <a href={RELEASES_LATEST_URL} target="_blank" rel="noopener noreferrer">
+                GitHub Releases <ExternalLink size={12} style={{ verticalAlign: 'middle' }} />
               </a>
-              . <em>(If Releases is currently empty, push the first <code>v1.0.0</code> release
-              tag so GitHub Actions publishes the Windows, macOS, Linux, and Android files, or
-              install directly via the 1-Click Browser button / terminal commands below.)</em>
+              .
             </p>
             <div className="download-os-grid">
-              <a
-                href={RELEASES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="download-os-btn"
-              >
-                <Monitor size={16} />
-                <span>Windows (.exe)</span>
-              </a>
-              <a
-                href={RELEASES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="download-os-btn"
-              >
-                <Monitor size={16} />
-                <span>macOS (.dmg)</span>
-              </a>
-              <a
-                href={RELEASES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="download-os-btn"
-              >
-                <Monitor size={16} />
-                <span>Linux (.AppImage / .deb)</span>
-              </a>
-              <a
-                href={RELEASES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="download-os-btn"
-              >
-                <Smartphone size={16} />
-                <span>Android (.apk)</span>
-              </a>
+              {RELEASE_DOWNLOADS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <a
+                    key={item.id}
+                    href={item.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="download-os-card"
+                  >
+                    <div className="dl-card-top">
+                      <Icon size={16} />
+                      <span>{item.label}</span>
+                    </div>
+                    <span className="dl-card-sub">{item.sub}</span>
+                  </a>
+                );
+              })}
             </div>
           </section>
         )}
 
+        {/* Per-OS Setup & Commands */}
         <section className="about-card">
           <div className="card-title-icon">
             <Terminal size={19} className="accent-icon" />
-            <h3>Step-by-Step Setup &amp; Terminal Commands</h3>
+            <h3>Installation Steps &amp; Terminal Commands</h3>
           </div>
 
           <div className="os-tabs-row install-os-tabs" role="tablist" aria-label="Select OS">
@@ -225,10 +271,10 @@ export default function InstallGuidePage({
             <div className="install-steps-card">
               <div className="install-subhead">
                 <Laptop size={15} className="accent-icon" />
-                <span>Quick Install — {installGuide.label}</span>
+                <span>How to Install — {installGuide.label}</span>
               </div>
               <ol className="install-steps-list">
-                {installGuide.browserSteps.map((step) => (
+                {installGuide.steps.map((step) => (
                   <li key={step}>{step}</li>
                 ))}
               </ol>
@@ -264,12 +310,113 @@ export default function InstallGuidePage({
           </div>
         </section>
 
+        {/* Local PC Folder Guide & How It Works */}
+        <section className="about-card">
+          <div className="card-title-icon">
+            <FolderOpen size={19} className="accent-icon" />
+            <h3>Local PC Folder Sync — Setup &amp; How It Works</h3>
+          </div>
+          <p>
+            Want your notes saved directly as real files in a folder on your hard drive (such as{' '}
+            <code>Documents/ZywriteNotes</code>)? Connect any local folder once — works offline in
+            Chrome, Edge, Brave, and the installed Desktop app.
+          </p>
+
+          <div className="folder-guide-grid">
+            <div className="install-steps-card">
+              <div className="install-subhead">
+                <FolderSync size={15} className="accent-icon" />
+                <span>How to Add Your Local Folder</span>
+              </div>
+              <ol className="install-steps-list">
+                <li>
+                  Click <strong>PC Storage</strong> in the top toolbar (or the storage button at the
+                  bottom of the left <strong>Subjects</strong> sidebar).
+                </li>
+                <li>
+                  Under <strong>2. Sync to a Real Folder on Your PC</strong>, click{' '}
+                  <strong>Choose Local PC Folder</strong>.
+                </li>
+                <li>
+                  Pick or create an empty folder on your PC (e.g.{' '}
+                  <code>Documents/ZywriteNotes</code>) and click <strong>Allow</strong> when
+                  prompted for edit access.
+                </li>
+                <li>
+                  Zywrite immediately writes all your existing subjects and notes into that folder
+                  and keeps updating it automatically as you work.
+                </li>
+              </ol>
+              {onOpenStorageModal && (
+                <div style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn-primary small"
+                    onClick={onOpenStorageModal}
+                  >
+                    <FolderOpen size={14} />
+                    <span>Open PC Storage &amp; Choose Folder</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="folder-how-col">
+              <div className="folder-how-item">
+                <div className="install-subhead">
+                  <HardDrive size={15} className="ok-icon" />
+                  <span>Two-Layer Local Auto-Save</span>
+                </div>
+                <p>
+                  While writing, edits save within <code>750ms</code> to your fast local{' '}
+                  <strong>IndexedDB</strong> vault (images are automatically compressed and stored as
+                  compact Blobs). After <code>4s</code> of idle time, your linked PC folder updates
+                  in the background.
+                </p>
+              </div>
+
+              <div className="folder-how-item">
+                <div className="install-subhead">
+                  <FileText size={15} className="accent-icon" />
+                  <span>What Gets Saved Inside Your Folder</span>
+                </div>
+                <ul className="folder-tree-list">
+                  <li>
+                    <code>zywrite-backup.json</code> — complete workspace archive for one-click
+                    restore on any PC
+                  </li>
+                  <li>
+                    <code>&lt;Subject&gt;/&lt;Note&gt;.json</code> — full editable note data,
+                    diagrams, tables &amp; styles
+                  </li>
+                  <li>
+                    <code>&lt;Subject&gt;/&lt;Note&gt;.md</code> — clean Markdown copy readable in
+                    any text editor
+                  </li>
+                </ul>
+              </div>
+
+              <div className="folder-how-item">
+                <div className="install-subhead">
+                  <ShieldCheck size={15} className="ok-icon" />
+                  <span>Reconnecting &amp; Switching PCs</span>
+                </div>
+                <p>
+                  After restarting your browser, open <strong>PC Storage</strong> and click{' '}
+                  <strong>Grant Access &amp; Sync Now</strong> to re-approve write access for that
+                  session. On a new computer, link the folder and click{' '}
+                  <strong>Load from Folder</strong> to restore all subjects and notes instantly.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section className="about-footer-banner">
           <HardDrive size={18} className="accent-icon" />
           <div>
-            <strong>100% Local Offline Storage:</strong> Whether you use the website PWA or the
-            installed desktop/mobile app, all notes, images, and diagrams remain stored privately on
-            your own device.
+            <strong>100% Private &amp; Offline:</strong> No cloud database, no login, and no
+            tracking. Everything stays strictly on your own computer or mobile device.
           </div>
         </section>
       </div>

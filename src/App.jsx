@@ -1184,6 +1184,7 @@ export default function App() {
             onOpenSidebar={() => setSidebarOpen(true)}
             installPromptEvent={installPromptEvent}
             onInstallPwa={handleInstallPwa}
+            onOpenStorageModal={() => setStorageModalOpen(true)}
           />
         ) : (
           <>
