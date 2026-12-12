@@ -44,6 +44,7 @@ mac:
 linux:
   icon: build/icon.png
   category: Office
+  maintainer: S. Naga Tushar <snagatushar@users.noreply.github.com>
   synopsis: Offline handwritten digital notebook with diagrams
   target:
     - target: AppImage

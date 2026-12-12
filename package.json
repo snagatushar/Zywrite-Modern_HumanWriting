@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "description": "Zywrite — Open-source offline-first handwritten digital notebook with inline diagrams and local PC storage.",
-  "author": "S. Naga Tushar",
+  "author": "S. Naga Tushar <snagatushar@users.noreply.github.com>",
   "homepage": "https://github.com/snagatushar/Zywrite-Modern_HumanWriting",
   "license": "MIT",
   "type": "module",
