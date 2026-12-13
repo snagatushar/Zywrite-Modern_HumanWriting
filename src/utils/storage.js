@@ -175,17 +175,32 @@ export async function saveSubjectsList(subjects) {
 }
 
 // ==========================================
-// Native PC Folder Sync (File System Access API)
+// Native PC Folder Sync (Electron Desktop + File System Access API)
 // ==========================================
 
+export function isElectronFsAvailable() {
+  return typeof window !== 'undefined' && Boolean(window.zywriteDesktopFs);
+}
+
 export function isFileSystemSupported() {
-  return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+  return (
+    isElectronFsAvailable() ||
+    (typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function')
+  );
 }
 
 export async function pickLocalFolder() {
+  if (isElectronFsAvailable()) {
+    const picked = await window.zywriteDesktopFs.pickFolder();
+    if (!picked) {
+      throw new DOMException('Folder selection cancelled', 'AbortError');
+    }
+    await setMetaValue('pcFolderHandle', picked);
+    return picked;
+  }
   if (!isFileSystemSupported()) {
     throw new Error(
-      'Native folder access requires Chrome, Edge, or Brave on desktop. Your notes are still saved offline in IndexedDB.'
+      'Native folder access requires the Zywrite Desktop App or Chrome, Edge, or Brave on desktop. Your notes are still saved offline in IndexedDB.'
     );
   }
   const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
@@ -194,15 +209,28 @@ export async function pickLocalFolder() {
 }
 
 export async function getSavedFolderHandle() {
+  if (isElectronFsAvailable()) {
+    const desktopFolder = await window.zywriteDesktopFs.getSavedFolder();
+    if (desktopFolder) return desktopFolder;
+  }
   return await getMetaValue('pcFolderHandle');
 }
 
 export async function clearSavedFolderHandle() {
+  if (isElectronFsAvailable()) {
+    await window.zywriteDesktopFs.clearFolder();
+  }
   await setMetaValue('pcFolderHandle', null);
 }
 
 export async function verifyFolderPermission(handle, requestIfNeeded = false) {
   if (!handle) return false;
+  if (handle.isElectronFolder && isElectronFsAvailable()) {
+    return true;
+  }
+  if (typeof handle.queryPermission !== 'function') {
+    return false;
+  }
   try {
     const opts = { mode: 'readwrite' };
     if ((await handle.queryPermission(opts)) === 'granted') {
@@ -316,16 +344,38 @@ export async function syncAllToLocalFolder(dirHandle, subjects, notes) {
   }
 
   const exportNotes = await hydrateNotesForExport(notes);
+  const masterJson = JSON.stringify(
+    { version: 1, exportedAt: new Date().toISOString(), subjects, notes: exportNotes },
+    null,
+    2
+  );
+  const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+
+  if (dirHandle?.isElectronFolder && isElectronFsAvailable()) {
+    const filesToWrite = [{ subdir: null, fileName: 'zywrite-backup.json', content: masterJson }];
+    for (const subject of subjects) {
+      const folderName = sanitizeFileName(`${subject.icon || ''} ${subject.name}`);
+      const subjectNotes = exportNotes.filter((n) => n.subjectId === subject.id);
+      for (const note of subjectNotes) {
+        const base = `${sanitizeFileName(note.title)}_${note.id.slice(0, 6)}`;
+        filesToWrite.push(
+          { subdir: folderName, fileName: `${base}.json`, content: JSON.stringify(note, null, 2) },
+          {
+            subdir: folderName,
+            fileName: `${base}.md`,
+            content: noteToReadableMarkdown(note, subjectMap.get(note.subjectId)?.name),
+          }
+        );
+      }
+    }
+    await window.zywriteDesktopFs.writeFolderFiles(filesToWrite);
+    return { syncedNotes: notes.length, syncedSubjects: subjects.length, at: Date.now() };
+  }
 
   // Write master index
-  await writeFileToDir(
-    dirHandle,
-    'zywrite-backup.json',
-    JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), subjects, notes: exportNotes }, null, 2)
-  );
+  await writeFileToDir(dirHandle, 'zywrite-backup.json', masterJson);
 
   // Organize into Subject folders with both JSON (editable) and Markdown (human readable)
-  const subjectMap = new Map(subjects.map((s) => [s.id, s]));
   for (const subject of subjects) {
     const folderName = sanitizeFileName(`${subject.icon || ''} ${subject.name}`);
     const subjectDir = await dirHandle.getDirectoryHandle(folderName, { create: true });
@@ -622,23 +672,80 @@ export function sanitizeWorkspaceBackup(raw) {
   return { subjects, notes };
 }
 
+export async function folderHasExistingBackup(dirHandle) {
+  if (!dirHandle) return false;
+  if (dirHandle.isElectronFolder && isElectronFsAvailable()) {
+    try {
+      const text = await window.zywriteDesktopFs.readFolderBackup();
+      return typeof text === 'string' && text.length > 0;
+    } catch {
+      return false;
+    }
+  }
+  const permitted = await verifyFolderPermission(dirHandle, false);
+  if (!permitted || typeof dirHandle.getFileHandle !== 'function') return false;
+  for (const name of ['zywrite-backup.json', 'inknote-backup.json']) {
+    try {
+      await dirHandle.getFileHandle(name);
+      return true;
+    } catch {
+      // try next candidate
+    }
+  }
+  return false;
+}
+
+export function mergeWorkspaces(localSubjects, localNotes, folderSubjects, folderNotes) {
+  const subjectMap = new Map();
+  for (const s of localSubjects) {
+    subjectMap.set(s.id, s);
+  }
+  for (const s of folderSubjects) {
+    subjectMap.set(s.id, s);
+  }
+
+  const noteMap = new Map();
+  for (const n of localNotes) {
+    noteMap.set(n.id, n);
+  }
+  for (const n of folderNotes) {
+    const existing = noteMap.get(n.id);
+    if (!existing || (n.updatedAt || 0) >= (existing.updatedAt || 0)) {
+      noteMap.set(n.id, n);
+    }
+  }
+
+  return {
+    subjects: Array.from(subjectMap.values()),
+    notes: Array.from(noteMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
+  };
+}
+
 export async function importFromLocalFolder(dirHandle) {
   const permitted = await verifyFolderPermission(dirHandle, true);
   if (!permitted) {
     throw new Error('Permission denied to read local folder');
   }
   try {
-    let fileHandle;
-    try {
-      fileHandle = await dirHandle.getFileHandle('zywrite-backup.json');
-    } catch {
-      fileHandle = await dirHandle.getFileHandle('inknote-backup.json');
+    let text;
+    if (dirHandle?.isElectronFolder && isElectronFsAvailable()) {
+      text = await window.zywriteDesktopFs.readFolderBackup();
+      if (!text) {
+        throw new Error('No zywrite-backup.json found in the selected folder.');
+      }
+    } else {
+      let fileHandle;
+      try {
+        fileHandle = await dirHandle.getFileHandle('zywrite-backup.json');
+      } catch {
+        fileHandle = await dirHandle.getFileHandle('inknote-backup.json');
+      }
+      const file = await fileHandle.getFile();
+      if (file.size > 25 * 1024 * 1024) {
+        throw new Error('Backup file in folder is too large (max 25 MB).');
+      }
+      text = await file.text();
     }
-    const file = await fileHandle.getFile();
-    if (file.size > 25 * 1024 * 1024) {
-      throw new Error('Backup file in folder is too large (max 25 MB).');
-    }
-    const text = await file.text();
     const parsed = JSON.parse(text);
     return sanitizeWorkspaceBackup(parsed);
   } catch (err) {

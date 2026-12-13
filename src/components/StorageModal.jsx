@@ -77,12 +77,12 @@ export default function StorageModal({
           <div className="storage-card">
             <div className="sc-head">
               <FolderOpen size={18} className="accent-icon" />
-              <h4>2. Sync to a Real Folder on Your PC</h4>
+              <h4>2. Sync / Open a Real Folder on Your PC</h4>
             </div>
             <p>
-              Pick any folder on your hard drive (e.g. <code>Documents/MyNotes</code>). Zywrite
-              writes subject folders with <code>.json</code> and readable <code>.md</code> files
-              directly to disk.
+              Pick an existing Zywrite folder (to fetch saved notes automatically) or a new folder
+              on your hard drive. Zywrite reads and writes <code>zywrite-backup.json</code> plus{' '}
+              <code>.json</code> and <code>.md</code> files directly to disk.
             </p>
 
             {!fsSupported ? (
@@ -130,7 +130,7 @@ export default function StorageModal({
             ) : (
               <button type="button" className="btn-primary small" onClick={onLinkFolder}>
                 <FolderOpen size={14} />
-                <span>Choose Local PC Folder</span>
+                <span>Choose / Open Local PC Folder</span>
               </button>
             )}
           </div>

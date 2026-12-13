@@ -15,56 +15,58 @@ import {
   ShieldCheck,
   FileText,
   ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import { detectClientOs, OS_SHORTCUT_TABS } from './ShortcutsModal';
 
+const APP_VERSION = '1.0.0';
 const REPO_URL = 'https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git';
 const RELEASES_LATEST_URL =
   'https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/latest';
 const RELEASE_DL_BASE =
-  'https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0';
+  `https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v${APP_VERSION}`;
 
 const RELEASE_DOWNLOADS = [
   {
     id: 'win-setup',
     label: 'Windows Installer (.exe)',
     sub: 'Windows 10 / 11 (x64)',
-    href: `${RELEASE_DL_BASE}/Zywrite.Setup.1.0.0.exe`,
+    href: `${RELEASE_DL_BASE}/Zywrite.Setup.${APP_VERSION}.exe`,
     icon: Monitor,
   },
   {
     id: 'win-port',
     label: 'Windows Portable (.exe)',
     sub: 'Run without installing',
-    href: `${RELEASE_DL_BASE}/Zywrite.1.0.0.exe`,
+    href: `${RELEASE_DL_BASE}/Zywrite.${APP_VERSION}.exe`,
     icon: Monitor,
   },
   {
     id: 'mac-arm',
     label: 'macOS Apple Silicon (.dmg)',
     sub: 'M1 / M2 / M3 / M4 Macs',
-    href: `${RELEASE_DL_BASE}/Zywrite-1.0.0-arm64.dmg`,
+    href: `${RELEASE_DL_BASE}/Zywrite-${APP_VERSION}-arm64.dmg`,
     icon: Monitor,
   },
   {
     id: 'mac-intel',
     label: 'macOS Intel (.dmg)',
     sub: 'Intel x64 Macs',
-    href: `${RELEASE_DL_BASE}/Zywrite-1.0.0.dmg`,
+    href: `${RELEASE_DL_BASE}/Zywrite-${APP_VERSION}.dmg`,
     icon: Monitor,
   },
   {
     id: 'linux-deb',
     label: 'Linux Debian / Ubuntu (.deb)',
     sub: 'APT / Ubuntu / Pop!_OS / Mint',
-    href: `${RELEASE_DL_BASE}/zywrite_1.0.0_amd64.deb`,
+    href: `${RELEASE_DL_BASE}/zywrite_${APP_VERSION}_amd64.deb`,
     icon: Monitor,
   },
   {
     id: 'linux-appimage',
     label: 'Linux AppImage',
     sub: 'Universal (Fedora / Arch / Any)',
-    href: `${RELEASE_DL_BASE}/Zywrite-1.0.0.AppImage`,
+    href: `${RELEASE_DL_BASE}/Zywrite-${APP_VERSION}.AppImage`,
     icon: Monitor,
   },
   {
@@ -81,8 +83,8 @@ const INSTALL_GUIDES = {
     label: 'Windows (10 / 11)',
     steps: [
       'Browser App (Fastest): Open Zywrite in Chrome or Microsoft Edge and click Install in the top toolbar (or the ⊕ icon in the address bar).',
-      'Desktop Installer: Download Zywrite Setup 1.0.0.exe above, run the installer, and launch Zywrite from your Start Menu or Desktop.',
-      'Portable Option: Download Zywrite 1.0.0.exe to run directly from any folder or USB drive with zero installation.',
+      `Desktop Installer: Download Zywrite Setup ${APP_VERSION}.exe above, run the installer, and launch Zywrite from your Start Menu or Desktop.`,
+      `Portable Option: Download Zywrite ${APP_VERSION}.exe to run directly from any folder or USB drive with zero installation.`,
     ],
     commands: [
       {
@@ -91,7 +93,7 @@ const INSTALL_GUIDES = {
       },
       {
         title: 'Run Desktop App or Generated Installer',
-        code: `npm run electron\n# Or launch built installer:\n.\\release\\"Zywrite Setup 1.0.0.exe"`,
+        code: `npm run electron\n# Or launch built installer:\n.\\release\\"Zywrite Setup ${APP_VERSION}.exe"`,
       },
     ],
   },
@@ -116,14 +118,14 @@ const INSTALL_GUIDES = {
   linux: {
     label: 'Linux (Ubuntu / Debian / Fedora / Arch)',
     steps: [
-      'Ubuntu / Debian: Download zywrite_1.0.0_amd64.deb and install it with your package manager or the apt command below.',
-      'Any Linux Distro: Download Zywrite-1.0.0.AppImage, make it executable (chmod +x), and double-click or run it directly.',
+      `Ubuntu / Debian: Download zywrite_${APP_VERSION}_amd64.deb and install it with your package manager or the apt command below.`,
+      `Any Linux Distro: Download Zywrite-${APP_VERSION}.AppImage, make it executable (chmod +x), and double-click or run it directly.`,
       'Browser Web App: Open Zywrite in Chrome, Edge, or Brave and click Install in the toolbar or address bar.',
     ],
     commands: [
       {
         title: 'Install .deb or Run .AppImage',
-        code: `# Debian / Ubuntu:\nsudo apt install ./zywrite_1.0.0_amd64.deb\n\n# Universal AppImage (any distro):\nchmod +x Zywrite-1.0.0.AppImage && ./Zywrite-1.0.0.AppImage`,
+        code: `# Debian / Ubuntu:\nsudo apt install ./zywrite_${APP_VERSION}_amd64.deb\n\n# Universal AppImage (any distro):\nchmod +x Zywrite-${APP_VERSION}.AppImage && ./Zywrite-${APP_VERSION}.AppImage`,
       },
       {
         title: 'Build from Source on Linux',
@@ -157,6 +159,10 @@ export default function InstallGuidePage({
   installPromptEvent,
   onInstallPwa,
   onOpenStorageModal,
+  updateInfo,
+  checkingUpdates,
+  updateCheckStatus,
+  onCheckForUpdates,
 }) {
   const [osTab, setOsTab] = useState(detectClientOs);
   const [copiedId, setCopiedId] = useState(null);
@@ -197,14 +203,37 @@ export default function InstallGuidePage({
             standalone offline app. All your subjects, handwritten notes, diagrams, and images stay
             stored privately on your own device.
           </p>
-          {installPromptEvent && (
-            <div style={{ marginTop: 14 }}>
+          <div className="install-hero-actions">
+            {installPromptEvent && (
               <button type="button" className="btn-primary" onClick={onInstallPwa}>
                 <Laptop size={16} />
                 <span>Install Zywrite on This Device Now</span>
               </button>
-            </div>
-          )}
+            )}
+            {onCheckForUpdates && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={onCheckForUpdates}
+                disabled={checkingUpdates}
+              >
+                <RefreshCw size={15} className={checkingUpdates ? 'spin-icon' : ''} />
+                <span>{checkingUpdates ? 'Checking for Updates...' : 'Check for Updates'}</span>
+              </button>
+            )}
+            {updateInfo?.kind === 'desktop' && (
+              <a
+                className="btn-primary"
+                href={updateInfo.releaseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Download size={15} />
+                <span>Download Update v{updateInfo.latestVersion}</span>
+              </a>
+            )}
+          </div>
+          {updateCheckStatus && <p className="update-check-status">{updateCheckStatus}</p>}
         </section>
 
         {/* Download Installers */}
@@ -212,7 +241,7 @@ export default function InstallGuidePage({
           <section className="about-card download-apps-card">
             <div className="card-title-icon">
               <Download size={19} className="accent-icon" />
-              <h3>Download Standalone Apps (v1.0.0)</h3>
+              <h3>Download Standalone Apps (v{APP_VERSION})</h3>
             </div>
             <p>
               Choose the installer for your operating system below, or view all builds and SHA-256
@@ -334,13 +363,13 @@ export default function InstallGuidePage({
                   bottom of the left <strong>Subjects</strong> sidebar).
                 </li>
                 <li>
-                  Under <strong>2. Sync to a Real Folder on Your PC</strong>, click{' '}
-                  <strong>Choose Local PC Folder</strong>.
+                  Under <strong>2. Sync / Open a Real Folder on Your PC</strong>, click{' '}
+                  <strong>Choose / Open Local PC Folder</strong>.
                 </li>
                 <li>
-                  Pick or create an empty folder on your PC (e.g.{' '}
-                  <code>Documents/ZywriteNotes</code>) and click <strong>Allow</strong> when
-                  prompted for edit access.
+                  Pick an existing Zywrite notes folder (e.g. from your browser session to fetch all
+                  notes automatically) or create an empty folder like{' '}
+                  <code>Documents/ZywriteNotes</code>.
                 </li>
                 <li>
                   Zywrite immediately writes all your existing subjects and notes into that folder

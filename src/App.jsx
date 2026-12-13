@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { PenTool, ImagePlus, Type, StickyNote, Table2, Plus } from 'lucide-react';
+import { PenTool, ImagePlus, Type, StickyNote, Table2, Plus, Download, RefreshCw, X } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Toolbar from './components/Toolbar';
 import FormatDock from './components/FormatDock';
@@ -33,6 +33,8 @@ import {
   getSavedFolderHandle,
   clearSavedFolderHandle,
   verifyFolderPermission,
+  folderHasExistingBackup,
+  mergeWorkspaces,
   syncAllToLocalFolder,
   importFromLocalFolder,
   downloadBackupFile,
@@ -64,6 +66,27 @@ function makeNoteSnapshot(note) {
   };
 }
 
+function isUntouchedStarterWorkspace(subjectsList, notesList) {
+  if (!Array.isArray(subjectsList) || !Array.isArray(notesList)) return false;
+  if (
+    subjectsList.length !== STARTER_SUBJECTS.length ||
+    notesList.length !== STARTER_NOTES.length
+  ) {
+    return false;
+  }
+  const starterSubIds = new Set(STARTER_SUBJECTS.map((s) => s.id));
+  if (!subjectsList.every((s) => starterSubIds.has(s.id))) return false;
+  return STARTER_NOTES.every((sn) => {
+    const found = notesList.find((n) => n.id === sn.id);
+    return (
+      Boolean(found) &&
+      found.title === sn.title &&
+      found.blocks?.length === sn.blocks.length &&
+      found.blocks?.[0]?.content === sn.blocks?.[0]?.content
+    );
+  });
+}
+
 export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [subjects, setSubjects] = useState([]);
@@ -87,6 +110,12 @@ export default function App() {
 
   // PWA Install prompt
   const [installPromptEvent, setInstallPromptEvent] = useState(null);
+
+  // App Update notification state (Desktop GitHub release + Web PWA service worker)
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateCheckStatus, setUpdateCheckStatus] = useState('');
 
   const saveTimerRef = useRef(null);
   const folderSyncTimerRef = useRef(null);
@@ -180,6 +209,31 @@ export default function App() {
         await saveWorkspace(initSubjects, initNotes);
       }
 
+      let backendName = ws.backend;
+      const handle = await getSavedFolderHandle();
+      let folderPermOk = false;
+      if (handle && !cancelled) {
+        folderPermOk = await verifyFolderPermission(handle, false);
+        if (folderPermOk && isUntouchedStarterWorkspace(initSubjects, initNotes)) {
+          try {
+            if (await folderHasExistingBackup(handle)) {
+              const raw = await importFromLocalFolder(handle);
+              const clean = await offloadBackupNotesMedia(raw);
+              if (clean.subjects.length > 0 || clean.notes.length > 0) {
+                initSubjects = clean.subjects;
+                initNotes = clean.notes;
+                backendName = await saveWorkspace(initSubjects, initNotes);
+                setLastFolderSync(Date.now());
+              }
+            }
+          } catch {
+            // Keep existing workspace if startup folder read fails
+          }
+        }
+      }
+
+      if (cancelled) return;
+
       const savedSubId = await getMetaValue('activeSubjectId');
       const savedNoteId = await getMetaValue('activeNoteId');
 
@@ -190,17 +244,16 @@ export default function App() {
         initNotes.find((n) => n.subjectId === validSub?.id) ||
         null;
 
+      notesRef.current = initNotes;
       setSubjects(initSubjects);
       setNotes(initNotes);
       setActiveSubjectId(validSub?.id || null);
       setActiveNoteId(validNote?.id || null);
-      setStorageBackend(ws.backend);
+      setStorageBackend(backendName);
 
-      const handle = await getSavedFolderHandle();
-      if (handle && !cancelled) {
+      if (handle) {
         setFolderHandle(handle);
-        const ok = await verifyFolderPermission(handle, false);
-        setFolderNeedsPermission(!ok);
+        setFolderNeedsPermission(!folderPermOk);
       }
 
       setLoaded(true);
@@ -220,6 +273,86 @@ export default function App() {
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
+
+  const handleCheckForUpdates = useCallback(async (manual = false) => {
+    if (manual) {
+      setCheckingUpdates(true);
+      setUpdateCheckStatus('');
+    }
+    try {
+      if (typeof window !== 'undefined' && typeof window.zywritePlatform?.checkForUpdates === 'function') {
+        const res = await window.zywritePlatform.checkForUpdates();
+        if (res?.hasUpdate) {
+          setUpdateInfo({
+            kind: 'desktop',
+            currentVersion: res.currentVersion,
+            latestVersion: res.latestVersion,
+            releaseUrl: res.releaseUrl,
+          });
+          setUpdateBannerDismissed(false);
+          if (manual) {
+            setUpdateCheckStatus(`Update v${res.latestVersion} is available!`);
+          }
+        } else if (manual) {
+          setUpdateCheckStatus(
+            res?.offline
+              ? 'Offline — connect to the internet to check for updates.'
+              : `You are on the latest version (v${res?.currentVersion || '1.0.0'}).`
+          );
+        }
+        return;
+      }
+
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          await reg.update();
+        }
+        if (manual) {
+          setUpdateCheckStatus(
+            'Checked for web updates. New web updates apply automatically when available.'
+          );
+        }
+      }
+    } catch {
+      if (manual) {
+        setUpdateCheckStatus('Could not check for updates right now.');
+      }
+    } finally {
+      if (manual) {
+        setCheckingUpdates(false);
+      }
+    }
+  }, []);
+
+  // Check for desktop release updates or browser PWA service-worker updates
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    if (typeof window.zywritePlatform?.checkForUpdates === 'function') {
+      const timer = setTimeout(() => {
+        void handleCheckForUpdates(false);
+      }, 2500);
+      return () => clearTimeout(timer);
+    }
+
+    if (!('serviceWorker' in navigator)) return undefined;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    const onControllerChange = () => {
+      if (!hadController) return;
+      setUpdateInfo({ kind: 'pwa' });
+      setUpdateBannerDismissed(false);
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    void navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => reg?.update())
+      .catch(() => {});
+
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+    };
+  }, [handleCheckForUpdates]);
 
   // Persist active selection
   useEffect(() => {
@@ -855,6 +988,53 @@ export default function App() {
       const handle = await pickLocalFolder();
       setFolderHandle(handle);
       setFolderNeedsPermission(false);
+
+      const hasBackup = await folderHasExistingBackup(handle);
+      if (hasBackup) {
+        const raw = await importFromLocalFolder(handle);
+        const data = await offloadBackupNotesMedia(raw);
+        if (data.subjects.length > 0 || data.notes.length > 0) {
+          const untouchedStarter = isUntouchedStarterWorkspace(subjects, notes);
+          const nextWorkspace = untouchedStarter
+            ? { subjects: data.subjects, notes: data.notes }
+            : mergeWorkspaces(subjects, notes, data.subjects, data.notes);
+
+          notesRef.current = nextWorkspace.notes;
+          setSubjects(nextWorkspace.subjects);
+          setNotes(nextWorkspace.notes);
+
+          const targetSub = nextWorkspace.subjects[0]?.id || null;
+          const targetNote =
+            nextWorkspace.notes.find((n) => n.subjectId === targetSub)?.id ||
+            nextWorkspace.notes[0]?.id ||
+            null;
+          setActiveSubjectId(targetSub);
+          setActiveNoteId(targetNote);
+
+          const backend = await saveWorkspace(nextWorkspace.subjects, nextWorkspace.notes);
+          setStorageBackend(backend);
+          await garbageCollectMediaIds(collectAllMediaIds(nextWorkspace.notes));
+
+          if (untouchedStarter) {
+            setLastFolderSync(Date.now());
+            showToast(
+              `Opened "${handle.name}" and loaded ${nextWorkspace.notes.length} notes across ${nextWorkspace.subjects.length} subjects!`
+            );
+          } else {
+            const res = await syncAllToLocalFolder(
+              handle,
+              nextWorkspace.subjects,
+              nextWorkspace.notes
+            );
+            setLastFolderSync(res.at);
+            showToast(
+              `Linked "${handle.name}" and merged ${nextWorkspace.notes.length} notes from folder & app!`
+            );
+          }
+          return;
+        }
+      }
+
       const res = await syncAllToLocalFolder(handle, subjects, notes);
       setLastFolderSync(res.at);
       showToast(
@@ -1173,6 +1353,70 @@ export default function App() {
       )}
 
       <div className="main-column">
+        {updateInfo && !updateBannerDismissed && (
+          <div className="update-banner no-print" role="status" aria-live="polite">
+            <div className="update-banner-text">
+              {updateInfo.kind === 'desktop' ? (
+                <>
+                  <Download size={16} />
+                  <span>
+                    <strong>New Zywrite update available (v{updateInfo.latestVersion})</strong> — you
+                    are on v{updateInfo.currentVersion}. Download and run the installer to upgrade
+                    without losing notes.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw size={16} />
+                  <span>
+                    <strong>New Zywrite web update is ready!</strong> Refresh now to load the latest
+                    version (your notes stay safe).
+                  </span>
+                </>
+              )}
+            </div>
+            <div className="update-banner-actions">
+              {updateInfo.kind === 'desktop' ? (
+                <>
+                  <a
+                    className="update-banner-btn primary"
+                    href={updateInfo.releaseUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Download size={14} />
+                    <span>Download v{updateInfo.latestVersion}</span>
+                  </a>
+                  <button
+                    type="button"
+                    className="update-banner-btn"
+                    onClick={() => setActiveView('install')}
+                  >
+                    How to Update
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="update-banner-btn primary"
+                  onClick={() => window.location.reload()}
+                >
+                  <RefreshCw size={14} />
+                  <span>Refresh Now</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="update-banner-close"
+                aria-label="Dismiss update notification"
+                title="Dismiss"
+                onClick={() => setUpdateBannerDismissed(true)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
         {activeView === 'about' ? (
           <AboutPage
             onBack={() => setActiveView('editor')}
@@ -1185,6 +1429,10 @@ export default function App() {
             installPromptEvent={installPromptEvent}
             onInstallPwa={handleInstallPwa}
             onOpenStorageModal={() => setStorageModalOpen(true)}
+            updateInfo={updateInfo}
+            checkingUpdates={checkingUpdates}
+            updateCheckStatus={updateCheckStatus}
+            onCheckForUpdates={() => handleCheckForUpdates(true)}
           />
         ) : (
           <>
