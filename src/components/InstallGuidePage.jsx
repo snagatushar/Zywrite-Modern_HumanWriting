@@ -323,7 +323,9 @@ export default function InstallGuidePage({
                       <button
                         type="button"
                         className="cmd-copy-btn"
-                        onClick={() => handleCopyCommand(cmdKey, cmd.code)}
+                        onClick={() => {
+                          void handleCopyCommand(cmdKey, cmd.code);
+                        }}
                       >
                         {isCopied ? <Check size={13} /> : <Copy size={13} />}
                         <span>{isCopied ? 'Copied' : 'Copy'}</span>

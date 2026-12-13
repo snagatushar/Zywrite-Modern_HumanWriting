@@ -259,7 +259,7 @@ export default function Toolbar({
                 className="pdf-option"
                 onClick={() => {
                   setPdfMenuOpen(false);
-                  onPrintPdf('paginated');
+                  void onPrintPdf('paginated');
                 }}
               >
                 <span className="pdf-opt-title">Page by Page (A4 Multi-Page)</span>
@@ -272,7 +272,7 @@ export default function Toolbar({
                 className="pdf-option"
                 onClick={() => {
                   setPdfMenuOpen(false);
-                  onPrintPdf('book');
+                  void onPrintPdf('book');
                 }}
               >
                 <span className="pdf-opt-title">Book Spread (Side-by-Side 2 Pages)</span>
@@ -285,7 +285,7 @@ export default function Toolbar({
                 className="pdf-option"
                 onClick={() => {
                   setPdfMenuOpen(false);
-                  onPrintPdf('single');
+                  void onPrintPdf('single');
                 }}
               >
                 <span className="pdf-opt-title">Full in 1 Page (No Breaks)</span>

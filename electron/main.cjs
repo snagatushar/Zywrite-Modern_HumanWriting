@@ -40,10 +40,20 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
+const ALLOWED_EXTERNAL_HOSTS = new Set([
+  'github.com',
+  'www.github.com',
+  'linkedin.com',
+  'www.linkedin.com',
+]);
+
 function isAllowedExternalUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
-    return parsed.protocol === 'https:';
+    return (
+      parsed.protocol === 'https:' &&
+      ALLOWED_EXTERNAL_HOSTS.has(parsed.hostname.toLowerCase())
+    );
   } catch {
     return false;
   }
@@ -121,7 +131,15 @@ function resolveInsideAuthorized(subdir, fileName) {
   if (!targetFile.startsWith(`${root}${path.sep}`)) {
     throw new Error('Invalid file path.');
   }
-  return { targetDir, targetFile };
+  return { root, targetDir, targetFile };
+}
+
+function assertRealPathInsideRoot(rootPath, candidatePath) {
+  const realRoot = fs.realpathSync(rootPath);
+  const realTarget = fs.realpathSync(candidatePath);
+  if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}${path.sep}`)) {
+    throw new Error('Symlink path outside authorized folder is blocked.');
+  }
 }
 
 function registerFolderIpcHandlers() {
@@ -174,10 +192,14 @@ function registerFolderIpcHandlers() {
     }
     const candidates = ['zywrite-backup.json', 'inknote-backup.json'];
     for (const fileName of candidates) {
-      const { targetFile } = resolveInsideAuthorized(null, fileName);
+      const { root, targetFile } = resolveInsideAuthorized(null, fileName);
       if (fs.existsSync(targetFile)) {
-        const stat = fs.statSync(targetFile);
-        if (stat.size > MAX_BACKUP_READ_BYTES) {
+        const lstat = fs.lstatSync(targetFile);
+        if (lstat.isSymbolicLink()) {
+          throw new Error('Symbolic links inside backup folder are not allowed.');
+        }
+        assertRealPathInsideRoot(root, targetFile);
+        if (lstat.size > MAX_BACKUP_READ_BYTES) {
           throw new Error('Backup file in folder is too large (max 25 MB).');
         }
         return fs.readFileSync(targetFile, 'utf8');
@@ -194,8 +216,15 @@ function registerFolderIpcHandlers() {
     const files = Array.isArray(payload?.files) ? payload.files.slice(0, MAX_WRITE_FILES) : [];
     for (const entry of files) {
       if (!entry || typeof entry.content !== 'string') continue;
-      const { targetDir, targetFile } = resolveInsideAuthorized(entry.subdir || null, entry.fileName);
+      const { root, targetDir, targetFile } = resolveInsideAuthorized(
+        entry.subdir || null,
+        entry.fileName
+      );
       fs.mkdirSync(targetDir, { recursive: true });
+      assertRealPathInsideRoot(root, targetDir);
+      if (fs.existsSync(targetFile) && fs.lstatSync(targetFile).isSymbolicLink()) {
+        throw new Error('Refusing to overwrite symbolic link.');
+      }
       fs.writeFileSync(targetFile, entry.content, 'utf8');
     }
     return true;
@@ -248,7 +277,17 @@ function registerUpdateIpcHandler() {
           offline: true,
         };
       }
-      const data = await response.json();
+      const rawBody = await response.text();
+      if (rawBody.length > 256 * 1024) {
+        return {
+          hasUpdate: false,
+          currentVersion,
+          latestVersion: currentVersion,
+          releaseUrl: FALLBACK_RELEASES_URL,
+          offline: true,
+        };
+      }
+      const data = JSON.parse(rawBody);
       const rawTag = typeof data?.tag_name === 'string' ? data.tag_name : '';
       const latestParts = parseSemverParts(rawTag);
       const latestVersion = latestParts ? latestParts.join('.') : currentVersion;
@@ -276,6 +315,92 @@ function registerUpdateIpcHandler() {
         offline: true,
       };
     }
+  });
+}
+
+function buildSafePdfDefaultPath(rawTitle) {
+  let clean = 'zywrite-notes';
+  if (typeof rawTitle === 'string') {
+    const noCtrl = Array.from(rawTitle.trim().slice(0, 80))
+      .filter((ch) => ch.charCodeAt(0) >= 32)
+      .join('');
+    const safe = noCtrl.replace(/[<>:"/\\|?*]+/g, '-').replace(/^\.+/, '').trim();
+    if (safe) clean = safe;
+  }
+  const baseName = clean.toLowerCase().endsWith('.pdf') ? clean : `${clean}.pdf`;
+  return path.join(app.getPath('documents'), baseName);
+}
+
+function registerPdfIpcHandler() {
+  ipcMain.handle('zywrite:exportPdf', async (event, payload) => {
+    if (!isTrustedSender(event)) throw new Error('Unauthorized sender');
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) {
+      throw new Error('Application window is unavailable.');
+    }
+
+    const mode =
+      payload?.mode === 'book' || payload?.mode === 'single' ? payload.mode : 'paginated';
+    const saveResult = await dialog.showSaveDialog(win, {
+      title: 'Export Note as PDF',
+      defaultPath: buildSafePdfDefaultPath(payload?.fileName),
+      filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+    });
+
+    if (saveResult.canceled || !saveResult.filePath) {
+      return { canceled: true };
+    }
+
+    const savePath = saveResult.filePath;
+    if (!path.isAbsolute(savePath) || !savePath.toLowerCase().endsWith('.pdf')) {
+      throw new Error('Selected destination must be a .pdf file.');
+    }
+
+    let pdfOptions = {
+      printBackground: true,
+      preferCSSPageSize: false,
+      pageSize: 'A4',
+      landscape: false,
+      margins: { top: 0.39, bottom: 0.39, left: 0.39, right: 0.39 },
+    };
+
+    if (mode === 'book') {
+      pdfOptions = {
+        printBackground: true,
+        preferCSSPageSize: false,
+        pageSize: 'A4',
+        landscape: true,
+        margins: { top: 0.31, bottom: 0.31, left: 0.31, right: 0.31 },
+      };
+    } else if (mode === 'single') {
+      const widthPx = Number(payload?.widthPx) || 882;
+      const heightPx = Number(payload?.heightPx) || 1164;
+      const widthIn = Math.min(24, Math.max(4, widthPx / 96));
+      const heightIn = Math.min(200, Math.max(6, heightPx / 96));
+      pdfOptions = {
+        printBackground: true,
+        preferCSSPageSize: false,
+        pageSize: { width: widthIn, height: heightIn },
+        landscape: false,
+        margins: { top: 0.125, bottom: 0.125, left: 0.125, right: 0.125 },
+      };
+    }
+
+    const pdfBuffer = await event.sender.printToPDF(pdfOptions);
+    if (
+      !pdfBuffer ||
+      pdfBuffer.length < 100 ||
+      pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-'
+    ) {
+      throw new Error('Generated PDF was empty or invalid.');
+    }
+
+    await fs.promises.writeFile(savePath, pdfBuffer);
+    return {
+      canceled: false,
+      saved: true,
+      fileName: path.basename(savePath),
+    };
   });
 }
 
@@ -308,7 +433,7 @@ function buildAppMenu() {
           accelerator: 'CmdOrCtrl+P',
           click: (_, win) => {
             if (win && !win.isDestroyed()) {
-              win.webContents.print({ printBackground: true });
+              win.webContents.send('zywrite:triggerPrint', 'paginated');
             }
           },
         },
@@ -363,10 +488,10 @@ function createMainWindow() {
     },
   });
 
-  // Only allow verified https:// links to open in the user's system browser
+  // Only allow verified https:// links on project-allowed hosts to open in the user's system browser
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) {
-      shell.openExternal(url);
+      void shell.openExternal(url).catch(() => {});
     }
     return { action: 'deny' };
   });
@@ -376,7 +501,7 @@ function createMainWindow() {
     if (!targetUrl.startsWith(allowedPrefix)) {
       event.preventDefault();
       if (isAllowedExternalUrl(targetUrl)) {
-        shell.openExternal(targetUrl);
+        void shell.openExternal(targetUrl).catch(() => {});
       }
     }
   });
@@ -388,27 +513,39 @@ function createMainWindow() {
   }
 }
 
-app.whenReady().then(() => {
-  const distDir = path.resolve(__dirname, '..', 'dist');
+void app
+  .whenReady()
+  .then(() => {
+    const distDir = path.resolve(__dirname, '..', 'dist');
+    const realDistDir = fs.existsSync(distDir) ? fs.realpathSync(distDir) : distDir;
 
-  protocol.handle('app', (request) => {
-    let url;
-    try {
-      url = new URL(request.url);
-    } catch {
-      return new Response('Bad Request', { status: 400 });
-    }
-    if (url.hostname !== 'bundle') {
-      return new Response('Forbidden', { status: 403 });
-    }
-    let relPath = decodeURIComponent(url.pathname || '/');
-    if (relPath === '/' || relPath === '') relPath = '/index.html';
-    const resolved = path.resolve(distDir, `.${relPath}`);
-    if (resolved !== distDir && !resolved.startsWith(`${distDir}${path.sep}`)) {
-      return new Response('Forbidden', { status: 403 });
-    }
-    return net.fetch(pathToFileURL(resolved).toString());
-  });
+    protocol.handle('app', (request) => {
+      let url;
+      try {
+        url = new URL(request.url);
+      } catch {
+        return new Response('Bad Request', { status: 400 });
+      }
+      if (url.hostname !== 'bundle') {
+        return new Response('Forbidden', { status: 403 });
+      }
+      let relPath = decodeURIComponent(url.pathname || '/');
+      if (relPath.includes('\0')) {
+        return new Response('Bad Request', { status: 400 });
+      }
+      if (relPath === '/' || relPath === '') relPath = '/index.html';
+      const resolved = path.resolve(distDir, `.${relPath}`);
+      if (resolved !== distDir && !resolved.startsWith(`${distDir}${path.sep}`)) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      if (fs.existsSync(resolved)) {
+        const realResolved = fs.realpathSync(resolved);
+        if (realResolved !== realDistDir && !realResolved.startsWith(`${realDistDir}${path.sep}`)) {
+          return new Response('Forbidden', { status: 403 });
+        }
+      }
+      return net.fetch(pathToFileURL(resolved).toString());
+    });
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
@@ -423,15 +560,20 @@ app.whenReady().then(() => {
 
   registerFolderIpcHandlers();
   registerUpdateIpcHandler();
+  registerPdfIpcHandler();
   buildAppMenu();
   createMainWindow();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
-    }
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow();
+      }
+    });
+  })
+  .catch((err) => {
+    console.error('Failed to start Zywrite desktop window:', err);
+    app.quit();
   });
-});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

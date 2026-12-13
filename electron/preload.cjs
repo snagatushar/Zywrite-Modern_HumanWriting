@@ -4,6 +4,13 @@ contextBridge.exposeInMainWorld('zywritePlatform', {
   isDesktop: true,
   os: process.platform,
   checkForUpdates: () => ipcRenderer.invoke('zywrite:checkForUpdates'),
+  exportPdf: (options) => ipcRenderer.invoke('zywrite:exportPdf', options),
+  onTriggerPrint: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const listener = (_, mode) => cb(mode);
+    ipcRenderer.on('zywrite:triggerPrint', listener);
+    return () => ipcRenderer.removeListener('zywrite:triggerPrint', listener);
+  },
 });
 
 contextBridge.exposeInMainWorld('zywriteDesktopFs', {

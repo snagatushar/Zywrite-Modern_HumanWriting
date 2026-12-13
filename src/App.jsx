@@ -107,6 +107,8 @@ export default function App() {
   const [folderNeedsPermission, setFolderNeedsPermission] = useState(false);
   const [lastFolderSync, setLastFolderSync] = useState(null);
   const [syncMessage, setSyncMessage] = useState('');
+  const [appToast, setAppToast] = useState('');
+  const toastTimerRef = useRef(null);
 
   // PWA Install prompt
   const [installPromptEvent, setInstallPromptEvent] = useState(null);
@@ -354,6 +356,21 @@ export default function App() {
     };
   }, [handleCheckForUpdates]);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.zywritePlatform?.onTriggerPrint !== 'function') {
+      return undefined;
+    }
+    return window.zywritePlatform.onTriggerPrint((mode) => {
+      void appActionRefs.current.handlePrintPdf?.(mode || 'paginated');
+    });
+  }, []);
+
   // Persist active selection
   useEffect(() => {
     if (!loaded) return;
@@ -372,43 +389,47 @@ export default function App() {
       dirtyNoteIdsRef.current.size > 0;
 
     if (hasPending) {
-      saveTimerRef.current = setTimeout(async () => {
-        if (fullSaveRef.current) {
-          fullSaveRef.current = false;
-          subjectsDirtyRef.current = false;
-          dirtyNoteIdsRef.current.clear();
-          const backend = await saveWorkspace(subjects, notes);
-          setStorageBackend(backend);
-          return;
-        }
-
-        let backend = storageBackend;
-        if (subjectsDirtyRef.current) {
-          subjectsDirtyRef.current = false;
-          backend = await saveSubjectsList(subjects);
-        }
-
-        const dirtyIds = Array.from(dirtyNoteIdsRef.current);
-        dirtyNoteIdsRef.current.clear();
-        for (const id of dirtyIds) {
-          const target = notes.find((n) => n.id === id);
-          if (target) {
-            backend = await saveSingleNote(target);
+      saveTimerRef.current = setTimeout(() => {
+        void (async () => {
+          if (fullSaveRef.current) {
+            fullSaveRef.current = false;
+            subjectsDirtyRef.current = false;
+            dirtyNoteIdsRef.current.clear();
+            const backend = await saveWorkspace(subjects, notes);
+            setStorageBackend(backend);
+            return;
           }
-        }
-        setStorageBackend(backend);
+
+          let backend = storageBackend;
+          if (subjectsDirtyRef.current) {
+            subjectsDirtyRef.current = false;
+            backend = await saveSubjectsList(subjects);
+          }
+
+          const dirtyIds = Array.from(dirtyNoteIdsRef.current);
+          dirtyNoteIdsRef.current.clear();
+          for (const id of dirtyIds) {
+            const target = notes.find((n) => n.id === id);
+            if (target) {
+              backend = await saveSingleNote(target);
+            }
+          }
+          setStorageBackend(backend);
+        })();
       }, 750);
     }
 
     if (folderHandle && !folderNeedsPermission && hasPending) {
       if (folderSyncTimerRef.current) clearTimeout(folderSyncTimerRef.current);
-      folderSyncTimerRef.current = setTimeout(async () => {
-        try {
-          const res = await syncAllToLocalFolder(folderHandle, subjects, notes);
-          setLastFolderSync(res.at);
-        } catch {
-          setFolderNeedsPermission(true);
-        }
+      folderSyncTimerRef.current = setTimeout(() => {
+        void (async () => {
+          try {
+            const res = await syncAllToLocalFolder(folderHandle, subjects, notes);
+            setLastFolderSync(res.at);
+          } catch {
+            setFolderNeedsPermission(true);
+          }
+        })();
       }, 4000);
     }
 
@@ -980,7 +1001,12 @@ export default function App() {
   // Folder Sync & Backup handlers
   const showToast = (msg) => {
     setSyncMessage(msg);
-    setTimeout(() => setSyncMessage(''), 4000);
+    setAppToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setSyncMessage('');
+      setAppToast('');
+    }, 4000);
   };
 
   const handleLinkFolder = async () => {
@@ -1097,22 +1123,24 @@ export default function App() {
       return;
     }
     const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const parsed = JSON.parse(reader.result);
-        const sanitized = sanitizeWorkspaceBackup(parsed);
-        const clean = await offloadBackupNotesMedia(sanitized);
-        fullSaveRef.current = true;
-        notesRef.current = clean.notes;
-        setSubjects(clean.subjects);
-        setNotes(clean.notes);
-        setActiveSubjectId(clean.subjects[0]?.id || null);
-        setActiveNoteId(clean.notes[0]?.id || null);
-        await garbageCollectMediaIds(collectAllMediaIds(clean.notes));
-        showToast(`Restored ${clean.notes.length} notes from backup file!`);
-      } catch (err) {
-        showToast(err?.message || 'Could not parse JSON backup file.');
-      }
+    reader.onload = () => {
+      void (async () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          const sanitized = sanitizeWorkspaceBackup(parsed);
+          const clean = await offloadBackupNotesMedia(sanitized);
+          fullSaveRef.current = true;
+          notesRef.current = clean.notes;
+          setSubjects(clean.subjects);
+          setNotes(clean.notes);
+          setActiveSubjectId(clean.subjects[0]?.id || null);
+          setActiveNoteId(clean.notes[0]?.id || null);
+          await garbageCollectMediaIds(collectAllMediaIds(clean.notes));
+          showToast(`Restored ${clean.notes.length} notes from backup file!`);
+        } catch (err) {
+          showToast(err?.message || 'Could not parse JSON backup file.');
+        }
+      })();
     };
     reader.readAsText(file);
   };
@@ -1137,9 +1165,15 @@ export default function App() {
     if (mediaRefs.length > 0) {
       await Promise.all(mediaRefs.map((ref) => resolveMediaDisplayUrl(ref).catch(() => null)));
     }
+    if (document.fonts?.ready) {
+      await document.fonts.ready.catch(() => {});
+    }
 
     const styleEl = document.createElement('style');
     styleEl.id = 'zywrite-print-page-style';
+
+    let widthPx = 882;
+    let heightPx = 1164;
 
     if (mode === 'book') {
       const spreads = buildBookSpreads(activeNote, sheetRef.current, noteStyle);
@@ -1149,8 +1183,8 @@ export default function App() {
     } else if (mode === 'single') {
       setBookSpreads(null);
       const sheetEl = sheetRef.current;
-      const widthPx = Math.max(850, sheetEl?.scrollWidth || 850) + 32;
-      const heightPx = Math.max(600, sheetEl?.scrollHeight || 1100) + 64;
+      widthPx = Math.max(850, sheetEl?.scrollWidth || 850) + 32;
+      heightPx = Math.max(600, sheetEl?.scrollHeight || 1100) + 64;
       document.body.classList.add('print-single-page');
       styleEl.textContent = `@page { size: ${widthPx}px ${heightPx}px; margin: 12px; }`;
     } else {
@@ -1166,14 +1200,57 @@ export default function App() {
       setBookSpreads(null);
       window.removeEventListener('afterprint', cleanup);
     };
-    window.addEventListener('afterprint', cleanup);
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        window.print();
+    const waitRenderFrame = () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
       });
-    });
+    await waitRenderFrame();
+
+    if (typeof window !== 'undefined' && typeof window.zywritePlatform?.exportPdf === 'function') {
+      try {
+        const res = await window.zywritePlatform.exportPdf({
+          mode,
+          widthPx,
+          heightPx,
+          fileName: activeNote?.title || 'zywrite-notes',
+        });
+        if (res?.saved) {
+          showToast(`Saved PDF: ${res.fileName}`);
+        }
+      } catch (err) {
+        showToast(err?.message || 'Could not export PDF.');
+      } finally {
+        cleanup();
+      }
+      return;
+    }
+
+    const androidPdf =
+      typeof window !== 'undefined' ? window.Capacitor?.Plugins?.AndroidPdf : null;
+    if (androidPdf && typeof androidPdf.printPage === 'function') {
+      try {
+        await androidPdf.printPage({
+          jobName: activeNote?.title || 'Zywrite Notes',
+          landscape: mode === 'book',
+        });
+      } catch (err) {
+        showToast(err?.message || 'Could not export PDF on Android.');
+      } finally {
+        cleanup();
+      }
+      return;
+    }
+
+    window.addEventListener('afterprint', cleanup);
+    try {
+      window.print();
+    } catch (err) {
+      cleanup();
+      showToast(err?.message || 'Printing is not supported in this browser/WebView.');
+    }
   };
+  appActionRefs.current.handlePrintPdf = handlePrintPdf;
 
   appActionRefs.current.handleGlobalKeyDown = (e) => {
     if (e.key === 'Escape') {
@@ -1199,6 +1276,11 @@ export default function App() {
     if (mod && activeView === 'editor' && modalsClosed && !inModal && !inSidebar) {
       const code = e.code;
       const keyLower = e.key.toLowerCase();
+      if (code === 'KeyP' || keyLower === 'p') {
+        e.preventDefault();
+        void handlePrintPdf('paginated');
+        return;
+      }
       if ((code === 'KeyZ' || keyLower === 'z') && !e.shiftKey) {
         e.preventDefault();
         handleUndo();
@@ -1284,9 +1366,9 @@ export default function App() {
       }
     }
 
-    processAndStoreImageFile(imageFile)
+    void processAndStoreImageFile(imageFile)
       .then((refOrDataUrl) => insertImageAtTargetInfo(refOrDataUrl, targetInfo))
-      .catch((err) => window.alert(err?.message || 'Could not paste image.'));
+      .catch((err) => showToast(err?.message || 'Could not paste image.'));
   };
 
   if (!loaded) {
@@ -1427,12 +1509,16 @@ export default function App() {
             onBack={() => setActiveView('editor')}
             onOpenSidebar={() => setSidebarOpen(true)}
             installPromptEvent={installPromptEvent}
-            onInstallPwa={handleInstallPwa}
+            onInstallPwa={() => {
+              void handleInstallPwa();
+            }}
             onOpenStorageModal={() => setStorageModalOpen(true)}
             updateInfo={updateInfo}
             checkingUpdates={checkingUpdates}
             updateCheckStatus={updateCheckStatus}
-            onCheckForUpdates={() => handleCheckForUpdates(true)}
+            onCheckForUpdates={() => {
+              void handleCheckForUpdates(true);
+            }}
           />
         ) : (
           <>
@@ -1450,7 +1536,9 @@ export default function App() {
               onAddImageBlock={() => handleAppendBlock('image')}
               onAddTableBlock={() => handleAppendBlock('table')}
               onAddStickyBlock={() => handleAppendBlock('sticky')}
-              onPrintPdf={handlePrintPdf}
+              onPrintPdf={(mode) => {
+                void handlePrintPdf(mode);
+              }}
               onOpenStorageModal={() => setStorageModalOpen(true)}
               onOpenShortcuts={() => setShortcutsModalOpen(true)}
               onOpenInstallGuide={() => setActiveView('install')}
@@ -1459,7 +1547,9 @@ export default function App() {
               onToggleSidebar={() => setSidebarOpen((v) => !v)}
               folderName={folderHandle?.name || null}
               installPromptEvent={installPromptEvent}
-              onInstallPwa={handleInstallPwa}
+              onInstallPwa={() => {
+                void handleInstallPwa();
+              }}
               canUndo={historyState.canUndo}
               canRedo={historyState.canRedo}
               onUndo={handleUndo}
@@ -1531,11 +1621,11 @@ export default function App() {
                     e.clientY,
                     activeNote?.blocks || []
                   );
-                  processAndStoreImageFile(droppedFile)
+                  void processAndStoreImageFile(droppedFile)
                     .then((refOrDataUrl) =>
                       insertImageAtTargetInfo(refOrDataUrl, { insertIndex })
                     )
-                    .catch((err) => window.alert(err?.message || 'Could not add image.'));
+                    .catch((err) => showToast(err?.message || 'Could not add image.'));
                 }
               }}
             >
@@ -1758,14 +1848,26 @@ export default function App() {
         folderNeedsPermission={folderNeedsPermission}
         lastFolderSync={lastFolderSync}
         syncMessage={syncMessage}
-        onLinkFolder={handleLinkFolder}
-        onSyncFolderNow={handleSyncFolderNow}
-        onImportFromFolder={handleImportFromFolder}
-        onDisconnectFolder={handleDisconnectFolder}
-        onExportJson={() => downloadBackupFile(subjects, notes)}
+        onLinkFolder={() => {
+          void handleLinkFolder();
+        }}
+        onSyncFolderNow={() => {
+          void handleSyncFolderNow();
+        }}
+        onImportFromFolder={() => {
+          void handleImportFromFolder();
+        }}
+        onDisconnectFolder={() => {
+          void handleDisconnectFolder();
+        }}
+        onExportJson={() => {
+          void downloadBackupFile(subjects, notes);
+        }}
         onImportJsonFile={handleImportJsonFile}
         installPromptEvent={installPromptEvent}
-        onInstallPwa={handleInstallPwa}
+        onInstallPwa={() => {
+          void handleInstallPwa();
+        }}
         onOpenInstallGuide={() => {
           setStorageModalOpen(false);
           setActiveView('install');
@@ -1777,6 +1879,11 @@ export default function App() {
         onClose={() => setShortcutsModalOpen(false)}
       />
     </div>
+    {appToast && (
+      <div className="floating-toast no-print" role="status" aria-live="polite">
+        {appToast}
+      </div>
+    )}
     {bookSpreads && (
       <BookPrintView
         spreads={bookSpreads}
