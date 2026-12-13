@@ -2,92 +2,188 @@
 
 > **Write Naturally. Learn Beautifully.**
 
-Zywrite is an open-source, offline-first digital notebook designed for students, developers, researchers, and lifelong learners. Turn pasted text into authentic handwritten study notes with inline hand-drawn diagrams, subject-wise organization, and 100% offline local PC storage — deployable on Vercel with zero backend.
+Zywrite is an open-source, offline-first digital notebook designed for students, developers, researchers, and lifelong learners. Turn typed or pasted text into authentic handwritten study notes with inline hand-drawn diagrams, comparison tables, images, sticky notes, subject-wise organization, and 100% offline local PC storage — with zero backend or user accounts required.
 
-## Creator
-- **Name:** S. Naga Tushar
-- **GitHub:** [snagatushar/Zywrite-Modern_HumanWriting](https://github.com/snagatushar/Zywrite-Modern_HumanWriting)
-- **LinkedIn:** [linkedin.com/in/nagatushar](https://www.linkedin.com/in/nagatushar)
+---
 
-> To display your personal photo on the **About Zywrite** page, place your portrait image at `public/creator.jpg` (it falls back cleanly to `public/creator.svg` if not present).
+## Table of Contents
+- [Key Features](#key-features)
+- [Download & Install (All Platforms)](#download--install-all-platforms)
+  - [1. Direct Downloads (v1.0.0)](#1-direct-downloads-v100)
+  - [2. Step-by-Step Install Instructions by OS](#2-step-by-step-install-instructions-by-os)
+  - [3. Browser Web App (PWA) — Zero-Installer Option](#3-browser-web-app-pwa--zero-installer-option)
+- [Local PC Folder Sync — Setup & How It Works](#local-pc-folder-sync--setup--how-it-works)
+- [How Updates Work](#how-updates-work)
+- [Keyboard Shortcuts](#keyboard-shortcuts)
+- [Security & Privacy Architecture](#security--privacy-architecture)
+- [Building From Source (Developers)](#building-from-source-developers)
+- [Project Structure](#project-structure)
+- [Contributing](#contributing)
+- [Creator](#creator)
+- [License](#license)
+
+---
 
 ## Key Features
-- **Subject-wise notebook organization**
-- **12 bundled handwriting-style fonts** (loaded locally via `@fontsource` — works 100% offline)
-- **Paste-friendly humanizer & inline drawing/diagram support**
-- **Customizable paper backgrounds** (Ruled, Graph/Grid, Dotted, Blank Ivory)
-- **Automatic local saving** (IndexedDB + optional native PC Folder Sync via File System Access API)
-- **Offline access (PWA)**, PDF print export, and portable `.json` backups
 
-## Technology
-- React.js & JavaScript
-- IndexedDB & File System Access API
-- HTML5 Canvas
-- Progressive Web App (PWA) via Vite
+### Handwritten Writing Experience
+- **12 Bundled Handwriting Fonts (100% Offline via `@fontsource`):**
+  - *Caveat*, *Kalam*, *Patrick Hand*, *Indie Flower*, *Architects Daughter*, *Shadows Into Light*, *Gloria Hallelujah*, *Reenie Beanie*, *Nothing You Could Do*, *Covered By Your Grace*, *Dancing Script*, and *Homemade Apple*
+- **7 Pen & Pencil Inks:** Royal Blue Pen, Dark Navy Ink, Black Gel Pen, HB Pencil, Teal Ink, Red Pen, and Violet Pen
+- **Floating Left Format Dock:** Bold, underline, **Important** red wavy underline, 4 highlighter colors (Yellow, Pink, Mint, Sky), custom font sizing, and paste text cleaner
+- **Natural Handwriting Effect:** Optional subtle pen-line humanization (`humanize`) and smart formatting via Paste Wizard
 
-## Local Development
-```bash
-npm install
-npm run dev
+### Structured & Visual Note Blocks
+- **Inline Hand-Drawn Diagrams:** HTML5 Canvas sketchpad with freehand pen, eraser, lines, arrows, shapes, color palette, and optional background image tracing
+- **Direct Image Support:** Paste screenshots or images anywhere in a note (`Ctrl+V` / `⌘+V`) or add image blocks directly (stored efficiently in IndexedDB binary storage to keep memory low)
+- **Comparison Tables:** Built-in tabular blocks (such as *Advantages vs. Disadvantages*) styled to match your notebook
+- **Sticky Notes & Subject Sidebar:** Collapsible left sidebar with color-coded, icon-tagged subjects and instant search
+
+### Paper Styles & PDF Export
+- **4 Paper Backgrounds:** *Ruled Notebook* (with red margin), *Graph / Grid*, *Dotted Journal*, and *Warm Ivory Blank*
+- **3 PDF Export Modes:**
+  1. **Paginated PDF** — standard multi-page print layout with notebook lines preserved
+  2. **Single-Page Full Sheet** — export a long note on one continuous page without mid-diagram breaks
+  3. **Side-by-Side Book Spread** — two-page open notebook layout for landscape reading and printing
+
+---
+
+## Download & Install (All Platforms)
+
+### 1. Direct Downloads (v1.0.0)
+Download standalone offline builds from **[GitHub Releases](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/latest)**:
+
+| Platform | Package | Notes |
+|---|---|---|
+| **Windows (10 / 11 x64)** | [Zywrite Setup 1.0.0.exe](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite.Setup.1.0.0.exe) | Full desktop installer (Start Menu + Desktop shortcut) |
+| **Windows Portable (x64)** | [Zywrite 1.0.0.exe](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite.1.0.0.exe) | Run directly from any folder or USB drive without installing |
+| **macOS Apple Silicon (M1–M4)** | [Zywrite-1.0.0-arm64.dmg](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0-arm64.dmg) | Native Apple Silicon `.dmg` |
+| **macOS Intel (x64)** | [Zywrite-1.0.0.dmg](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0.dmg) | Intel Mac `.dmg` |
+| **Linux (Ubuntu / Debian)** | [zywrite_1.0.0_amd64.deb](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/zywrite_1.0.0_amd64.deb) | Install via `apt` / Software Center |
+| **Linux (Universal)** | [Zywrite-1.0.0.AppImage](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0.AppImage) | Works on Fedora, Arch, Mint, Pop!_OS, etc. |
+| **Android (7.0+)** | [Zywrite-Android.apk](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-Android.apk) | Standalone Android APK |
+
+---
+
+### 2. Step-by-Step Install Instructions by OS
+
+#### Windows (10 / 11)
+- **Installer (`.exe`):**
+  1. Download `Zywrite Setup 1.0.0.exe` from Releases above (or via PowerShell below).
+  2. Double-click the installer (if Windows SmartScreen shows an unknown publisher prompt because this is an unsigned open-source app, click **More info → Run anyway**).
+  3. Launch **Zywrite** from your Start Menu or Desktop shortcut.
+- **Portable (`.exe`):** Download `Zywrite 1.0.0.exe` and double-click it directly — no installation required.
+- **PowerShell Install / Build Commands:**
+  ```powershell
+  # Option A: Download & run Windows installer directly
+  Invoke-WebRequest -Uri "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite.Setup.1.0.0.exe" -OutFile "Zywrite-Setup-1.0.0.exe"
+  .\Zywrite-Setup-1.0.0.exe
+
+  # Option B: Clone & build installer from source
+  git clone https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git
+  cd Zywrite-Modern_HumanWriting
+  npm install
+  npm run dist:win
+  .\release\"Zywrite Setup 1.0.0.exe"
+  ```
+
+#### macOS (Apple Silicon & Intel)
+1. Download `Zywrite-1.0.0-arm64.dmg` (M1–M4) or `Zywrite-1.0.0.dmg` (Intel).
+2. Open the `.dmg` and drag **Zywrite** into your **Applications** folder.
+3. **First-time launch (unsigned open-source app):** Right-click **Zywrite** in Applications → **Open**, or run once in Terminal:
+   ```bash
+   # Option A: Download, mount DMG (Apple Silicon example), and allow unsigned app
+   curl -L -o Zywrite.dmg "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0-arm64.dmg"
+   # (For Intel Mac, use Zywrite-1.0.0.dmg instead)
+   open Zywrite.dmg
+   # After dragging Zywrite.app into /Applications:
+   xattr -cr /Applications/Zywrite.app
+   open /Applications/Zywrite.app
+
+   # Option B: Clone & build .dmg from source
+   git clone https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git
+   cd Zywrite-Modern_HumanWriting
+   npm install
+   npm run dist:mac
+   ```
+
+#### Linux (Ubuntu / Debian / Fedora / Arch)
+- **Debian / Ubuntu / Mint (`.deb`):**
+  ```bash
+  curl -L -o zywrite_1.0.0_amd64.deb "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/zywrite_1.0.0_amd64.deb"
+  sudo apt install ./zywrite_1.0.0_amd64.deb
+  ```
+- **Universal AppImage (Fedora / Arch / Any Distro):**
+  ```bash
+  curl -L -o Zywrite-1.0.0.AppImage "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0.AppImage"
+  chmod +x Zywrite-1.0.0.AppImage
+  ./Zywrite-1.0.0.AppImage
+  ```
+- **Build from source on Linux:**
+  ```bash
+  git clone https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git
+  cd Zywrite-Modern_HumanWriting
+  npm install
+  npm run dist:linux
+  ```
+
+#### Android (`.apk`)
+1. Download `Zywrite-Android.apk` onto your phone and tap it to install (allow **Install unknown apps** if prompted), **or** download and install over USB with ADB:
+   ```bash
+   curl -L -o Zywrite-Android.apk "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-Android.apk"
+   adb install Zywrite-Android.apk
+   ```
+
+---
+
+### 3. Browser Web App (PWA) — Zero-Installer Option
+Zywrite also installs cleanly as an offline Progressive Web App directly from your browser:
+- **Windows / Linux / Android (Chrome, Edge, Brave):** Open the live Zywrite site and click **Install** in the top toolbar (or the install icon in the browser address bar; on Android Chrome tap `⋮ → Install app`).
+- **macOS Safari:** Choose **File → Add to Dock…**
+- **iPhone / iPad Safari:** Tap the **Share** button → **Add to Home Screen**.
+
+---
+
+## Local PC Folder Sync — Setup & How It Works
+
+Want your notes stored as real `.json` and readable `.md` files inside a folder on your hard drive (such as `Documents/ZywriteNotes`), or want to share notes between the browser app and desktop app?
+
+### How to Link or Open a Folder
+1. Click **PC Storage** in the top toolbar (or the storage button at the bottom of the left **Subjects** sidebar).
+2. Under **2. Sync / Open a Real Folder on Your PC**, click **Choose / Open Local PC Folder**.
+3. Choose either:
+   - An **empty/new folder** (e.g., `Documents/ZywriteNotes`) — Zywrite writes all your current notes into that folder and keeps syncing changes.
+   - An **existing Zywrite folder** (for example, one you previously synced from the browser before installing the desktop app) — Zywrite automatically detects `zywrite-backup.json` (or `inknote-backup.json`) and **loads your saved notes** (replacing untouched starter notes, or merging if you also created notes in the new install) instead of overwriting them.
+
+### Two-Layer Auto-Save
+1. **Instant Vault (`~750ms`):** Every edit saves automatically to local **IndexedDB** (pasted/uploaded images are stored as compact binary Blobs).
+2. **Disk Folder Sync (`~4s` idle):** Changes automatically sync to your linked PC folder after short idle periods, and the desktop app remembers your linked folder across restarts.
+
+### Files Written Inside Your Folder
+```text
+YourLinkedFolder/
+├── zywrite-backup.json           # Full workspace archive (subjects, notes, diagrams, images)
+└── ⚡ Physics/
+    ├── Projectile Motion_a1b2c3.json   # Full editable note JSON
+    └── Projectile Motion_a1b2c3.md     # Clean Markdown copy readable in any editor
 ```
 
-## Production Build & Vercel Deployment
-```bash
-npm run build
-```
-Deploy directly to Vercel (Framework Preset: **Vite**, Output Directory: `dist`). Security headers (`CSP`, `X-Frame-Options`, `nosniff`) are preconfigured in `vercel.json`.
+You can also click **Export JSON Backup** / **Import JSON Backup** inside **PC Storage** anytime to move notes manually between devices (for example, PC ↔ Android).
 
-## Downloadable Apps & Install Commands (All Operating Systems)
-Zywrite runs on the web (Vercel + installable PWA) and as standalone offline apps via **Electron** (desktop) and **Capacitor** (Android). Automated multi-OS releases are configured in `.github/workflows/release-apps.yml` (`git tag v1.0.0 && git push origin v1.0.0`).
+---
 
-### Windows (PowerShell)
-```powershell
-git clone https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git
-cd Zywrite-Modern_HumanWriting
-npm install
-npm run dist:win
-# Install or run portable app:
-.\release\"Zywrite Setup 1.0.0.exe"
-```
+## How Updates Work
 
-### macOS (Terminal — zsh/bash)
-```bash
-git clone https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git
-cd Zywrite-Modern_HumanWriting
-npm install
-npm run dist:mac
-# If macOS flags an unsigned open-source app after dragging to /Applications:
-xattr -cr /Applications/Zywrite.app
-```
+- **Browser / Installed Web App (PWA):** Updates automatically via `VitePWA` (`registerType: 'autoUpdate'`). When a new web version is downloaded in the background, an in-app banner prompts you to click **Refresh Now** while keeping all IndexedDB notes intact.
+- **Standalone Desktop App:**
+  - Automatically checks GitHub Releases from the Electron main process ~2.5 seconds after launch (staying silent when offline and respecting strict `connect-src 'self'` CSP).
+  - You can also check manually anytime under **Install Guide → Check for Updates**.
+  - When a newer version is released, a top banner displays a **Download** button. Running the new Windows installer (`.exe`) or `.deb` upgrades your app in place **without uninstalling** and keeps your notes and linked folder settings safe.
 
-### Linux (Ubuntu / Debian / Fedora / Arch)
-```bash
-git clone https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git
-cd Zywrite-Modern_HumanWriting
-npm install
-npm run dist:linux
-# Debian / Ubuntu:
-sudo apt install ./release/*.deb
-# Universal AppImage:
-chmod +x release/*.AppImage && ./release/*.AppImage
-```
+---
 
-### Android (.apk)
-```bash
-git clone https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git
-cd Zywrite-Modern_HumanWriting
-npm install
-npm run build:android
-cd android && ./gradlew assembleDebug
-adb install app/build/outputs/apk/debug/app-debug.apk
-```
+## Keyboard Shortcuts
 
-Run desktop preview directly on any OS:
-```bash
-npm run electron
-```
-
-## Keyboard Shortcuts (Windows, macOS & Linux)
 | Action | Windows / Linux | macOS |
 |---|---|---|
 | Bold / Underline | `Ctrl + B` / `Ctrl + U` | `⌘ + B` / `⌘ + U` |
@@ -100,5 +196,79 @@ npm run electron
 | Print / Export PDF | `Ctrl + P` | `⌘ + P` |
 | Shortcuts Help | `Ctrl + /` or `?` | `⌘ + /` or `?` |
 
+---
+
+## Security & Privacy Architecture
+
+Zywrite is designed as a transparent, privacy-first open-source application:
+- **Zero Telemetry & Zero Cloud Backend:** Notes, images, and diagrams never leave your device unless you manually export them.
+- **Strict Content Security Policy (CSP):** Both [vercel.json](vercel.json) and [electron/main.cjs](electron/main.cjs) enforce `default-src 'self'`, `script-src 'self'`, `connect-src 'self'`, and `object-src 'none'`.
+- **Hardened Electron Desktop Runtime:** Uses `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, sender-frame validation (`app://bundle`), HTTPS-only external link filtering, and path-traversal protection for local PC folder reads/writes.
+- **Safe Client Storage & Sanitization:** Uses Web Crypto (`crypto.getRandomValues`) for IDs, HTML/SVG sanitization for rich text, and bounded JSON backup validation (25 MB limit).
+
+---
+
+## Building From Source (Developers)
+
+**Prerequisites:** Node.js 20+ (22 recommended) and `npm`. For Android builds: JDK 21 and Android SDK.
+
+```bash
+git clone https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git
+cd Zywrite-Modern_HumanWriting
+npm install
+```
+
+| Task | Command |
+|---|---|
+| Run Web Dev Server | `npm run dev` |
+| Build Web / Vercel Bundle (`dist/`) | `npm run build` |
+| Run Desktop Electron App Locally | `npm run electron` |
+| Build Desktop Bundle Only | `npm run build:native` |
+| Package Windows Installer + Portable | `npm run dist:win` |
+| Package macOS `.dmg` + `.zip` | `npm run dist:mac` |
+| Package Linux `.deb` + `.AppImage` | `npm run dist:linux` |
+| Sync & Build Android Debug APK | `npm run build:android` then `cd android && ./gradlew assembleDebug` |
+
+Automated multi-OS builds and GitHub Release publishing are configured in [.github/workflows/release-apps.yml](.github/workflows/release-apps.yml) when a `v*` tag is pushed.
+
+---
+
+## Project Structure
+
+```text
+├── electron/               # Electron main process, sandboxed preload, local FS & update IPC
+├── public/                 # App icon & optional creator portrait (creator.jpg / creator.svg)
+├── src/
+│   ├── components/         # Editor blocks (Text, Diagram, Image, Table, Sticky), Toolbar, Modals, About & Install Guide
+│   ├── constants/          # 12 handwriting fonts, 7 inks, 4 paper styles, starter notebook
+│   └── utils/              # IndexedDB workspace, media Blob offloading, local folder sync/merge, HTML sanitization
+├── android/                # Capacitor Android project
+└── .github/workflows/      # Multi-OS release builds & code scanning workflows
+```
+
+---
+
+## Contributing
+
+Contributions, bug reports, accessibility improvements, and feature suggestions from students and developers are warmly welcome!
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/your-feature`)
+3. Verify locally (`npm run build` and `npm run build:native`)
+4. Open a Pull Request describing what you changed and why
+
+---
+
+## Creator
+
+- **S. Naga Tushar**
+- **GitHub:** [snagatushar/Zywrite-Modern_HumanWriting](https://github.com/snagatushar/Zywrite-Modern_HumanWriting)
+- **LinkedIn:** [linkedin.com/in/nagatushar](https://www.linkedin.com/in/nagatushar)
+
+> Optional: Place your portrait image at `public/creator.jpg` to customize the creator photo on the **About Zywrite** page (falls back cleanly to `public/creator.svg`).
+
+---
+
 ## License
-MIT — see [LICENSE](LICENSE).
+
+This project is open source under the **MIT License** — see [LICENSE](LICENSE).
