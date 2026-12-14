@@ -88,6 +88,7 @@ export function getShortcutGroupsForOs(osId) {
       title: 'Workspace & Navigation',
       items: [
         { keys: [alt, 'S'], action: 'Open / Hide Subjects & Notes sidebar' },
+        { keys: [mod, 'S'], action: 'Save offline & sync PC folder immediately' },
         { keys: [mod, 'P'], action: 'Print or Export as PDF' },
         { keys: [mod, '/'], action: 'Open Keyboard Shortcuts window' },
         { keys: ['Esc'], action: 'Close sidebar or open window' },

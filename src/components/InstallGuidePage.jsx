@@ -399,10 +399,11 @@ export default function InstallGuidePage({
                   <span>Two-Layer Local Auto-Save</span>
                 </div>
                 <p>
-                  While writing, edits save within <code>750ms</code> to your fast local{' '}
+                  While writing, edits save within <code>350ms</code> to your fast local{' '}
                   <strong>IndexedDB</strong> vault (images are automatically compressed and stored as
-                  compact Blobs). After <code>4s</code> of idle time, your linked PC folder updates
-                  in the background.
+                  compact Blobs), and flush immediately on note switch, <code>Ctrl/Cmd + S</code>,
+                  or close. After <code>1.2s</code> of idle time, your linked PC folder updates
+                  automatically.
                 </p>
               </div>
 

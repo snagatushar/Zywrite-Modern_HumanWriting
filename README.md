@@ -18,6 +18,7 @@ Zywrite is an open-source, offline-first digital notebook designed for students,
 - [Security & Privacy Architecture](#security--privacy-architecture)
 - [Building From Source (Developers)](#building-from-source-developers)
 - [Project Structure](#project-structure)
+- [Documentation](#documentation)
 - [Contributing](#contributing)
 - [Creator](#creator)
 - [License](#license)
@@ -41,7 +42,7 @@ Zywrite is an open-source, offline-first digital notebook designed for students,
 
 ### Paper Styles & PDF Export
 - **4 Paper Backgrounds:** *Ruled Notebook* (with red margin), *Graph / Grid*, *Dotted Journal*, and *Warm Ivory Blank*
-- **3 PDF Export Modes:**
+- **3 PDF Export Modes** (powered by Chromium `printToPDF` on Desktop, native Android `PrintManager` on Android, and CSS `@media print` in browsers):
   1. **Paginated PDF** — standard multi-page print layout with notebook lines preserved
   2. **Single-Page Full Sheet** — export a long note on one continuous page without mid-diagram breaks
   3. **Side-by-Side Book Spread** — two-page open notebook layout for landscape reading and printing
@@ -155,9 +156,9 @@ Want your notes stored as real `.json` and readable `.md` files inside a folder 
    - An **empty/new folder** (e.g., `Documents/ZywriteNotes`) — Zywrite writes all your current notes into that folder and keeps syncing changes.
    - An **existing Zywrite folder** (for example, one you previously synced from the browser before installing the desktop app) — Zywrite automatically detects `zywrite-backup.json` (or `inknote-backup.json`) and **loads your saved notes** (replacing untouched starter notes, or merging if you also created notes in the new install) instead of overwriting them.
 
-### Two-Layer Auto-Save
-1. **Instant Vault (`~750ms`):** Every edit saves automatically to local **IndexedDB** (pasted/uploaded images are stored as compact binary Blobs).
-2. **Disk Folder Sync (`~4s` idle):** Changes automatically sync to your linked PC folder after short idle periods, and the desktop app remembers your linked folder across restarts.
+### Two-Layer Auto-Save & Smart Sync
+1. **Instant Vault (`~350ms`):** Every edit saves automatically to local **IndexedDB** (pasted/uploaded images are stored as compact binary Blobs) and flushes immediately on note switch, `Ctrl+S` / `⌘+S`, tab hide, or window close.
+2. **Disk Folder Sync (`~1.2s` idle):** Changes sync automatically to your linked PC folder. When switching between Browser and Desktop App, **Smart Sync** compares backup timestamps (`exportedAt` / per-note `updatedAt`), loads or merges newer disk notes first, and updates the editor without overwriting newer edits.
 
 ### Files Written Inside Your Folder
 ```text
@@ -193,6 +194,7 @@ You can also click **Export JSON Backup** / **Import JSON Backup** inside **PC S
 | Undo / Redo | `Ctrl + Z` / `Ctrl + Y` | `⌘ + Z` / `⌘ + ⇧ + Z` |
 | Add Diagram / Image / Table | `Alt + D` / `Alt + I` / `Alt + T` | `⌥ + D` / `⌥ + I` / `⌥ + T` |
 | New Note / Toggle Sidebar | `Alt + N` / `Alt + S` | `⌥ + N` / `⌥ + S` |
+| Save & Sync Folder Now | `Ctrl + S` | `⌘ + S` |
 | Print / Export PDF | `Ctrl + P` | `⌘ + P` |
 | Shortcuts Help | `Ctrl + /` or `?` | `⌘ + /` or `?` |
 
@@ -236,26 +238,44 @@ Automated multi-OS builds and GitHub Release publishing are configured in [.gith
 ## Project Structure
 
 ```text
-├── electron/               # Electron main process, sandboxed preload, local FS & update IPC
-├── public/                 # App icon & optional creator portrait (creator.jpg / creator.svg)
+├── electron/               # Electron main process, sandboxed preload, local FS, PDF & update IPC
+├── public/                 # App icon & creator portrait (S.NagaTushar.png / creator.svg)
 ├── src/
 │   ├── components/         # Editor blocks (Text, Diagram, Image, Table, Sticky), Toolbar, Modals, About & Install Guide
 │   ├── constants/          # 12 handwriting fonts, 7 inks, 4 paper styles, starter notebook
 │   └── utils/              # IndexedDB workspace, media Blob offloading, local folder sync/merge, HTML sanitization
-├── android/                # Capacitor Android project
-└── .github/workflows/      # Multi-OS release builds & code scanning workflows
+├── android/                # Capacitor Android project + native AndroidPdfPlugin
+├── docs/                   # Architecture & customization developer guides
+├── CHANGELOG.md            # Version history & notable updates
+├── CODE_OF_CONDUCT.md      # Community standards (Contributor Covenant)
+├── CONTRIBUTING.md         # Open-source contribution workflow & build checks
+├── SECURITY.md             # Security architecture & vulnerability reporting policy
+└── .github/                # Multi-OS release workflows, Issue templates & PR template
 ```
+
+---
+
+## Documentation
+
+| Document | Description |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | IndexedDB schema, two-layer save/sync flow, block formats, Electron IPC & Android bridges |
+| [docs/CUSTOMIZATION.md](docs/CUSTOMIZATION.md) | Adding offline `@fontsource` fonts, pen inks, paper SVGs, and self-hosting builds |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Fork/PR workflow, security guidelines, and verification commands |
+| [SECURITY.md](SECURITY.md) | Privacy model, strict CSP, desktop sandbox protections, and vulnerability reporting |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community guidelines (Contributor Covenant v2.1) |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes and feature/security summaries |
 
 ---
 
 ## Contributing
 
-Contributions, bug reports, accessibility improvements, and feature suggestions from students and developers are warmly welcome!
+Contributions, bug reports, accessibility improvements, and feature suggestions from students and developers are warmly welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) before opening a Pull Request.
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/your-feature`)
 3. Verify locally (`npm run build` and `npm run build:native`)
-4. Open a Pull Request describing what you changed and why
+4. Open a Pull Request into `main` describing what you changed and why
 
 ---
 
@@ -265,7 +285,7 @@ Contributions, bug reports, accessibility improvements, and feature suggestions 
 - **GitHub:** [snagatushar/Zywrite-Modern_HumanWriting](https://github.com/snagatushar/Zywrite-Modern_HumanWriting)
 - **LinkedIn:** [linkedin.com/in/nagatushar](https://www.linkedin.com/in/nagatushar)
 
-> Optional: Place your portrait image at `public/creator.jpg` to customize the creator photo on the **About Zywrite** page (falls back cleanly to `public/creator.svg`).
+> Portrait asset is located at `public/S.NagaTushar.png` (with `public/creator.svg` fallback).
 
 ---
 
