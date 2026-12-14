@@ -112,11 +112,22 @@ const TextBlock = memo(function TextBlock({
   };
 
   useEffect(() => {
+    const flushNow = () => emitChangeImmediate({ historyMode: 'typing' });
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('beforeunload', flushNow);
+    document.addEventListener('visibilitychange', onVisChange);
     return () => {
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('beforeunload', flushNow);
+      document.removeEventListener('visibilitychange', onVisChange);
       if (emitTimerRef.current) {
         clearTimeout(emitTimerRef.current);
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const saveSelection = () => {

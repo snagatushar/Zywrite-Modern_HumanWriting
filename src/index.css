@@ -39,6 +39,7 @@ textarea {
   align-items: center;
   justify-content: center;
   height: 100vh;
+  height: 100dvh;
   background: var(--bg-desk);
 }
 
@@ -54,6 +55,7 @@ textarea {
 .app-shell {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -1587,7 +1589,7 @@ textarea {
 
 .storage-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   gap: 12px;
 }
 
@@ -2148,7 +2150,7 @@ textarea {
 
 .download-os-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 10px;
   margin-top: 12px;
 }
@@ -2208,7 +2210,7 @@ textarea {
 
 .folder-guide-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 14px;
   margin-top: 12px;
 }
@@ -3443,5 +3445,191 @@ textarea {
 
   .book-page-num.right {
     text-align: right;
+  }
+}
+
+@media (max-width: 1119px) {
+  .floating-toast {
+    bottom: 76px;
+    left: 12px;
+    right: 12px;
+    max-width: none;
+    text-align: center;
+  }
+}
+
+@media (max-width: 768px) {
+  .top-toolbar {
+    padding: 6px 10px;
+    gap: 5px;
+  }
+
+  .toolbar-row {
+    gap: 5px;
+  }
+
+  .sidebar-toggle-btn,
+  .tool-pill,
+  .font-picker-trigger {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .fp-value {
+    font-size: 15px;
+  }
+
+  .insert-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding-top: 5px;
+  }
+
+  .insert-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .insert-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .workspace-scroll.has-format-dock {
+    padding-bottom: 84px;
+  }
+
+  .format-dock {
+    left: 8px;
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  .format-dock::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dock-section,
+  .dock-insert-col {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+  }
+
+  .update-banner {
+    padding: 8px 12px;
+    font-size: 12px;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 600px) {
+  .insert-label {
+    display: none;
+  }
+
+  .font-picker-dropdown,
+  .pdf-dropdown {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: 72px;
+    width: auto;
+    max-width: calc(100vw - 20px);
+    max-height: 62dvh;
+    z-index: 140;
+  }
+
+  .workspace-scroll {
+    padding: 10px 6px 84px;
+  }
+
+  .notebook-sheet {
+    padding: 18px 12px 34px 34px;
+    min-height: 70dvh;
+    border-radius: 4px;
+  }
+
+  .paper-ruled {
+    background-image: linear-gradient(
+      90deg,
+      transparent 22px,
+      #fca5a5 22px,
+      #fca5a5 24px,
+      transparent 24px
+    );
+  }
+
+  .paper-ruled .ruled-lines-wrapper {
+    margin-left: -34px;
+    margin-right: -12px;
+    padding-left: 34px;
+    padding-right: 12px;
+  }
+
+  .paper-red-margin-line {
+    transform: translateX(-36px);
+  }
+
+  .sheet-meta-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .sheet-title-input {
+    font-size: clamp(22px, 5.5vw, 28px);
+  }
+
+  .note-image-bare.wrap-left,
+  .note-image-bare.wrap-right {
+    float: none;
+    width: 100%;
+    max-width: 100%;
+    margin: 8px 0;
+  }
+
+  .note-table-card {
+    overflow-x: auto;
+  }
+
+  .sheet-bottom-actions {
+    gap: 6px;
+  }
+
+  .bottom-add-btn {
+    flex: 1 1 135px;
+    justify-content: center;
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-card {
+    padding: 16px;
+    border-radius: 12px;
+    max-height: 92dvh;
+  }
+
+  .about-page-wrap {
+    padding: 14px 10px 80px;
+  }
+
+  .about-hero {
+    padding: 20px 16px;
+  }
+
+  .about-hero h1 {
+    font-size: 24px;
   }
 }

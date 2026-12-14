@@ -107,7 +107,7 @@ export default function StorageModal({
                   <button type="button" className="btn-primary small" onClick={onSyncFolderNow}>
                     <RefreshCw size={14} />
                     <span>
-                      {folderNeedsPermission ? 'Grant Access & Sync Now' : 'Sync to Folder Now'}
+                      {folderNeedsPermission ? 'Grant Access & Smart Sync' : 'Smart Sync Folder'}
                     </span>
                   </button>
                   <button
@@ -115,7 +115,7 @@ export default function StorageModal({
                     className="btn-secondary small"
                     onClick={onImportFromFolder}
                   >
-                    Load from Folder
+                    Load &amp; Replace from Folder
                   </button>
                   <button
                     type="button"

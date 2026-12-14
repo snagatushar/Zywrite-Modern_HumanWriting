@@ -124,14 +124,27 @@ export default function App() {
   const dirtyNoteIdsRef = useRef(new Set());
   const subjectsDirtyRef = useRef(false);
   const fullSaveRef = useRef(false);
+  const folderDirtyRef = useRef(false);
+  const folderSyncInFlightRef = useRef(false);
+  const folderSyncQueuedRef = useRef(false);
   const blockActionsRef = useRef({});
   const sheetRef = useRef(null);
   const [focusedBlockId, setFocusedBlockId] = useState(null);
   const focusedBlockIdRef = useRef(null);
   focusedBlockIdRef.current = focusedBlockId;
 
+  const subjectsRef = useRef([]);
+  subjectsRef.current = subjects;
   const notesRef = useRef([]);
   notesRef.current = notes;
+  const folderHandleRef = useRef(null);
+  folderHandleRef.current = folderHandle;
+  const folderNeedsPermissionRef = useRef(false);
+  folderNeedsPermissionRef.current = folderNeedsPermission;
+  const loadedRef = useRef(false);
+  loadedRef.current = loaded;
+  const storageBackendRef = useRef('indexeddb');
+  storageBackendRef.current = storageBackend;
 
   const undoStackRef = useRef([]);
   const redoStackRef = useRef([]);
@@ -155,6 +168,108 @@ export default function App() {
     lastPushMetaRef.current = { time: 0, noteId: null, coalescingKey: null, mode: null };
     setHistoryState({ canUndo: false, canRedo: false });
   }, []);
+
+  const stampLoadedNotes = useCallback((loadedNotes) => {
+    return (loadedNotes || []).map((note) => ({
+      ...note,
+      blocks: (note.blocks || []).map((b) => {
+        if (b.type !== 'text') return b;
+        syncSeqRef.current += 1;
+        return { ...b, syncToken: syncSeqRef.current };
+      }),
+    }));
+  }, []);
+
+  const flushAllTextBlocks = useCallback(() => {
+    Object.values(blockActionsRef.current).forEach((acts) => {
+      acts?.flushPending?.();
+    });
+  }, []);
+
+  const flushIndexedDbSaves = useCallback(async () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (!loadedRef.current) return storageBackendRef.current;
+
+    if (fullSaveRef.current) {
+      fullSaveRef.current = false;
+      subjectsDirtyRef.current = false;
+      dirtyNoteIdsRef.current.clear();
+      const backend = await saveWorkspace(subjectsRef.current, notesRef.current);
+      setStorageBackend(backend);
+      return backend;
+    }
+
+    let backend = storageBackendRef.current;
+    let didSave = false;
+    if (subjectsDirtyRef.current) {
+      subjectsDirtyRef.current = false;
+      backend = await saveSubjectsList(subjectsRef.current);
+      didSave = true;
+    }
+
+    const dirtyIds = Array.from(dirtyNoteIdsRef.current);
+    dirtyNoteIdsRef.current.clear();
+    for (const id of dirtyIds) {
+      const target = notesRef.current.find((n) => n.id === id);
+      if (target) {
+        backend = await saveSingleNote(target);
+        didSave = true;
+      }
+    }
+    if (didSave) {
+      setStorageBackend(backend);
+    }
+    return backend;
+  }, []);
+
+  const flushFolderSyncNow = useCallback(async ({ force = false } = {}) => {
+    if (folderSyncTimerRef.current) {
+      clearTimeout(folderSyncTimerRef.current);
+      folderSyncTimerRef.current = null;
+    }
+    const handle = folderHandleRef.current;
+    if (!loadedRef.current || !handle || folderNeedsPermissionRef.current) {
+      return null;
+    }
+    if (!force && !folderDirtyRef.current) {
+      return null;
+    }
+    if (folderSyncInFlightRef.current) {
+      folderSyncQueuedRef.current = true;
+      return null;
+    }
+
+    folderSyncInFlightRef.current = true;
+    folderDirtyRef.current = false;
+    try {
+      const res = await syncAllToLocalFolder(handle, subjectsRef.current, notesRef.current);
+      setLastFolderSync(res.at);
+      void setMetaValue('lastFolderExportAt', res.at);
+      return res;
+    } catch {
+      folderDirtyRef.current = true;
+      setFolderNeedsPermission(true);
+      return null;
+    } finally {
+      folderSyncInFlightRef.current = false;
+      if (folderSyncQueuedRef.current) {
+        folderSyncQueuedRef.current = false;
+        void flushFolderSyncNow();
+      }
+    }
+  }, []);
+
+  const flushAllSaves = useCallback(
+    async ({ forceFolder = false } = {}) => {
+      flushAllTextBlocks();
+      await flushIndexedDbSaves();
+      return await flushFolderSyncNow({ force: forceFolder });
+    },
+    [flushAllTextBlocks, flushIndexedDbSaves, flushFolderSyncNow]
+  );
 
   const registerBlockActions = useCallback((blockId, actionsObj) => {
     if (actionsObj) {
@@ -214,18 +329,33 @@ export default function App() {
       let backendName = ws.backend;
       const handle = await getSavedFolderHandle();
       let folderPermOk = false;
+      let loadedFromFolderMsg = '';
       if (handle && !cancelled) {
         folderPermOk = await verifyFolderPermission(handle, false);
-        if (folderPermOk && isUntouchedStarterWorkspace(initSubjects, initNotes)) {
+        if (folderPermOk) {
           try {
             if (await folderHasExistingBackup(handle)) {
               const raw = await importFromLocalFolder(handle);
-              const clean = await offloadBackupNotesMedia(raw);
-              if (clean.subjects.length > 0 || clean.notes.length > 0) {
-                initSubjects = clean.subjects;
-                initNotes = clean.notes;
+              const lastKnownExport = Number(await getMetaValue('lastFolderExportAt')) || 0;
+              const diskIsNewer = Boolean(raw.exportedAt && raw.exportedAt > lastKnownExport + 500);
+              const untouchedStarter = isUntouchedStarterWorkspace(initSubjects, initNotes);
+              if (
+                (untouchedStarter || diskIsNewer) &&
+                (raw.subjects.length > 0 || raw.notes.length > 0)
+              ) {
+                const clean = await offloadBackupNotesMedia(raw);
+                const merged = untouchedStarter
+                  ? { subjects: clean.subjects, notes: clean.notes }
+                  : mergeWorkspaces(initSubjects, initNotes, clean.subjects, clean.notes);
+                initSubjects = merged.subjects;
+                initNotes = merged.notes;
                 backendName = await saveWorkspace(initSubjects, initNotes);
-                setLastFolderSync(Date.now());
+                const syncAt = raw.exportedAt || Date.now();
+                await setMetaValue('lastFolderExportAt', syncAt);
+                setLastFolderSync(syncAt);
+                loadedFromFolderMsg = untouchedStarter
+                  ? `Loaded ${initNotes.length} notes from "${handle.name}"!`
+                  : `Synced newer updates from "${handle.name}"!`;
               }
             }
           } catch {
@@ -246,9 +376,11 @@ export default function App() {
         initNotes.find((n) => n.subjectId === validSub?.id) ||
         null;
 
-      notesRef.current = initNotes;
+      const stampedInitNotes = stampLoadedNotes(initNotes);
+      subjectsRef.current = initSubjects;
+      notesRef.current = stampedInitNotes;
       setSubjects(initSubjects);
-      setNotes(initNotes);
+      setNotes(stampedInitNotes);
       setActiveSubjectId(validSub?.id || null);
       setActiveNoteId(validNote?.id || null);
       setStorageBackend(backendName);
@@ -256,6 +388,12 @@ export default function App() {
       if (handle) {
         setFolderHandle(handle);
         setFolderNeedsPermission(!folderPermOk);
+      }
+
+      if (loadedFromFolderMsg) {
+        setAppToast(loadedFromFolderMsg);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setAppToast(''), 4000);
       }
 
       setLoaded(true);
@@ -380,7 +518,7 @@ export default function App() {
 
   // Incremental Auto-save to IndexedDB + optional PC Folder
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded) return undefined;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 
     const hasPending =
@@ -389,56 +527,43 @@ export default function App() {
       dirtyNoteIdsRef.current.size > 0;
 
     if (hasPending) {
+      folderDirtyRef.current = true;
       saveTimerRef.current = setTimeout(() => {
-        void (async () => {
-          if (fullSaveRef.current) {
-            fullSaveRef.current = false;
-            subjectsDirtyRef.current = false;
-            dirtyNoteIdsRef.current.clear();
-            const backend = await saveWorkspace(subjects, notes);
-            setStorageBackend(backend);
-            return;
-          }
-
-          let backend = storageBackend;
-          if (subjectsDirtyRef.current) {
-            subjectsDirtyRef.current = false;
-            backend = await saveSubjectsList(subjects);
-          }
-
-          const dirtyIds = Array.from(dirtyNoteIdsRef.current);
-          dirtyNoteIdsRef.current.clear();
-          for (const id of dirtyIds) {
-            const target = notes.find((n) => n.id === id);
-            if (target) {
-              backend = await saveSingleNote(target);
-            }
-          }
-          setStorageBackend(backend);
-        })();
-      }, 750);
+        void flushIndexedDbSaves();
+      }, 350);
     }
 
-    if (folderHandle && !folderNeedsPermission && hasPending) {
+    if (folderHandle && !folderNeedsPermission && (hasPending || folderDirtyRef.current)) {
       if (folderSyncTimerRef.current) clearTimeout(folderSyncTimerRef.current);
       folderSyncTimerRef.current = setTimeout(() => {
-        void (async () => {
-          try {
-            const res = await syncAllToLocalFolder(folderHandle, subjects, notes);
-            setLastFolderSync(res.at);
-          } catch {
-            setFolderNeedsPermission(true);
-          }
-        })();
-      }, 4000);
+        void flushFolderSyncNow();
+      }, 1200);
     }
 
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       if (folderSyncTimerRef.current) clearTimeout(folderSyncTimerRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subjects, notes, loaded, folderHandle, folderNeedsPermission]);
+  }, [subjects, notes, loaded, folderHandle, folderNeedsPermission, flushIndexedDbSaves, flushFolderSyncNow]);
+
+  // Flush unsaved edits & folder sync immediately when app/tab hides or closes
+  useEffect(() => {
+    const flushNow = () => {
+      if (!loadedRef.current) return;
+      void flushAllSaves();
+    };
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('beforeunload', flushNow);
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('beforeunload', flushNow);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [flushAllSaves]);
 
   const activeSubject = subjects.find((s) => s.id === activeSubjectId) || subjects[0];
   const activeNote = notes.find((n) => n.id === activeNoteId) || null;
@@ -622,7 +747,11 @@ export default function App() {
       ],
     };
     subjectsDirtyRef.current = true;
+    subjectsDirtyRef.current = true;
+    folderDirtyRef.current = true;
     dirtyNoteIdsRef.current.add(firstNote.id);
+    subjectsRef.current = [...subjectsRef.current, newSub];
+    notesRef.current = [firstNote, ...notesRef.current];
     setSubjects((prev) => [...prev, newSub]);
     setNotes((prev) => [firstNote, ...prev]);
     setActiveSubjectId(newSub.id);
@@ -641,6 +770,8 @@ export default function App() {
     const remainingSubs = subjects.filter((s) => s.id !== subjId);
     const remainingNotes = notes.filter((n) => n.subjectId !== subjId);
     fullSaveRef.current = true;
+    folderDirtyRef.current = true;
+    subjectsRef.current = remainingSubs;
     notesRef.current = remainingNotes;
     setSubjects(remainingSubs);
     setNotes(remainingNotes);
@@ -656,6 +787,7 @@ export default function App() {
   // Note CRUD
   const handleCreateNote = () => {
     if (!activeSubjectId) return;
+    flushAllTextBlocks();
     const newNote = {
       id: makeId('note'),
       subjectId: activeSubjectId,
@@ -672,6 +804,8 @@ export default function App() {
       ],
     };
     dirtyNoteIdsRef.current.add(newNote.id);
+    folderDirtyRef.current = true;
+    notesRef.current = [newNote, ...notesRef.current];
     setNotes((prev) => [newNote, ...prev]);
     setActiveNoteId(newNote.id);
   };
@@ -680,6 +814,8 @@ export default function App() {
     const target = notes.find((n) => n.id === noteId);
     if (!window.confirm(`Delete note "${target?.title || 'Untitled'}"?`)) return;
     const remaining = notes.filter((n) => n.id !== noteId);
+    dirtyNoteIdsRef.current.delete(noteId);
+    folderDirtyRef.current = true;
     void deleteSingleNote(noteId);
     notesRef.current = remaining;
     setNotes(remaining);
@@ -1009,9 +1145,39 @@ export default function App() {
     }, 4000);
   };
 
+  const applyLoadedWorkspace = async (nextSubjects, nextNotes) => {
+    const stamped = stampLoadedNotes(nextNotes);
+    fullSaveRef.current = false;
+    subjectsDirtyRef.current = false;
+    dirtyNoteIdsRef.current.clear();
+
+    subjectsRef.current = nextSubjects;
+    notesRef.current = stamped;
+    setSubjects(nextSubjects);
+    setNotes(stamped);
+
+    const keepSub = nextSubjects.find((s) => s.id === activeSubjectId) || nextSubjects[0] || null;
+    const keepNote =
+      stamped.find((n) => n.id === activeNoteId && n.subjectId === keepSub?.id) ||
+      stamped.find((n) => n.subjectId === keepSub?.id) ||
+      stamped[0] ||
+      null;
+    setActiveSubjectId(keepSub?.id || null);
+    setActiveNoteId(keepNote?.id || null);
+
+    const backend = await saveWorkspace(nextSubjects, stamped);
+    setStorageBackend(backend);
+    await garbageCollectMediaIds(collectAllMediaIds(stamped));
+    return stamped;
+  };
+
   const handleLinkFolder = async () => {
     try {
+      flushAllTextBlocks();
+      await flushIndexedDbSaves();
       const handle = await pickLocalFolder();
+      folderHandleRef.current = handle;
+      folderNeedsPermissionRef.current = false;
       setFolderHandle(handle);
       setFolderNeedsPermission(false);
 
@@ -1020,49 +1186,53 @@ export default function App() {
         const raw = await importFromLocalFolder(handle);
         const data = await offloadBackupNotesMedia(raw);
         if (data.subjects.length > 0 || data.notes.length > 0) {
-          const untouchedStarter = isUntouchedStarterWorkspace(subjects, notes);
+          const untouchedStarter = isUntouchedStarterWorkspace(
+            subjectsRef.current,
+            notesRef.current
+          );
           const nextWorkspace = untouchedStarter
             ? { subjects: data.subjects, notes: data.notes }
-            : mergeWorkspaces(subjects, notes, data.subjects, data.notes);
+            : mergeWorkspaces(
+                subjectsRef.current,
+                notesRef.current,
+                data.subjects,
+                data.notes
+              );
 
-          notesRef.current = nextWorkspace.notes;
-          setSubjects(nextWorkspace.subjects);
-          setNotes(nextWorkspace.notes);
-
-          const targetSub = nextWorkspace.subjects[0]?.id || null;
-          const targetNote =
-            nextWorkspace.notes.find((n) => n.subjectId === targetSub)?.id ||
-            nextWorkspace.notes[0]?.id ||
-            null;
-          setActiveSubjectId(targetSub);
-          setActiveNoteId(targetNote);
-
-          const backend = await saveWorkspace(nextWorkspace.subjects, nextWorkspace.notes);
-          setStorageBackend(backend);
-          await garbageCollectMediaIds(collectAllMediaIds(nextWorkspace.notes));
+          const stampedNotes = await applyLoadedWorkspace(
+            nextWorkspace.subjects,
+            nextWorkspace.notes
+          );
 
           if (untouchedStarter) {
-            setLastFolderSync(Date.now());
+            const syncAt = raw.exportedAt || Date.now();
+            folderDirtyRef.current = false;
+            setLastFolderSync(syncAt);
+            await setMetaValue('lastFolderExportAt', syncAt);
             showToast(
-              `Opened "${handle.name}" and loaded ${nextWorkspace.notes.length} notes across ${nextWorkspace.subjects.length} subjects!`
+              `Opened "${handle.name}" and loaded ${stampedNotes.length} notes across ${nextWorkspace.subjects.length} subjects!`
             );
           } else {
             const res = await syncAllToLocalFolder(
               handle,
               nextWorkspace.subjects,
-              nextWorkspace.notes
+              stampedNotes
             );
+            folderDirtyRef.current = false;
             setLastFolderSync(res.at);
+            await setMetaValue('lastFolderExportAt', res.at);
             showToast(
-              `Linked "${handle.name}" and merged ${nextWorkspace.notes.length} notes from folder & app!`
+              `Linked "${handle.name}" and merged ${stampedNotes.length} notes from folder & app!`
             );
           }
           return;
         }
       }
 
-      const res = await syncAllToLocalFolder(handle, subjects, notes);
+      const res = await syncAllToLocalFolder(handle, subjectsRef.current, notesRef.current);
+      folderDirtyRef.current = false;
       setLastFolderSync(res.at);
+      await setMetaValue('lastFolderExportAt', res.at);
       showToast(
         `Linked "${handle.name}" and saved ${res.syncedNotes} notes across ${res.syncedSubjects} subjects!`
       );
@@ -1074,36 +1244,71 @@ export default function App() {
   };
 
   const handleSyncFolderNow = async () => {
-    if (!folderHandle) return;
+    const handle = folderHandleRef.current;
+    if (!handle) return;
     try {
-      const ok = await verifyFolderPermission(folderHandle, true);
+      flushAllTextBlocks();
+      await flushIndexedDbSaves();
+      const wasReconnecting = folderNeedsPermissionRef.current;
+      const ok = await verifyFolderPermission(handle, true);
       if (!ok) {
         showToast('Permission was not granted for the selected folder.');
         return;
       }
+      folderNeedsPermissionRef.current = false;
       setFolderNeedsPermission(false);
-      const res = await syncAllToLocalFolder(folderHandle, subjects, notes);
+
+      let targetSubjects = subjectsRef.current;
+      let targetNotes = notesRef.current;
+      let mergedWithDisk = false;
+
+      if (await folderHasExistingBackup(handle)) {
+        const raw = await importFromLocalFolder(handle);
+        const lastKnownExport = Number(await getMetaValue('lastFolderExportAt')) || 0;
+        const diskIsNewer = Boolean(raw.exportedAt && raw.exportedAt > lastKnownExport + 500);
+        if (
+          (wasReconnecting || diskIsNewer) &&
+          (raw.subjects.length > 0 || raw.notes.length > 0)
+        ) {
+          const data = await offloadBackupNotesMedia(raw);
+          const untouchedStarter = isUntouchedStarterWorkspace(targetSubjects, targetNotes);
+          const merged = untouchedStarter
+            ? { subjects: data.subjects, notes: data.notes }
+            : mergeWorkspaces(targetSubjects, targetNotes, data.subjects, data.notes);
+          targetSubjects = merged.subjects;
+          targetNotes = await applyLoadedWorkspace(merged.subjects, merged.notes);
+          mergedWithDisk = true;
+        }
+      }
+
+      const res = await syncAllToLocalFolder(handle, targetSubjects, targetNotes);
+      folderDirtyRef.current = false;
       setLastFolderSync(res.at);
-      showToast(`Synced ${res.syncedNotes} notes to "${folderHandle.name}"!`);
+      await setMetaValue('lastFolderExportAt', res.at);
+      showToast(
+        mergedWithDisk
+          ? `Smart-synced "${handle.name}" — fetched newer updates & saved ${res.syncedNotes} notes!`
+          : `Synced ${res.syncedNotes} notes to "${handle.name}"!`
+      );
     } catch (err) {
       showToast(err.message || 'Folder sync failed.');
     }
   };
 
   const handleImportFromFolder = async () => {
-    if (!folderHandle) return;
+    const handle = folderHandleRef.current;
+    if (!handle) return;
     try {
-      const raw = await importFromLocalFolder(folderHandle);
+      const raw = await importFromLocalFolder(handle);
       const data = await offloadBackupNotesMedia(raw);
-      fullSaveRef.current = true;
-      notesRef.current = data.notes;
-      setSubjects(data.subjects);
-      setNotes(data.notes);
-      setActiveSubjectId(data.subjects[0]?.id || null);
-      setActiveNoteId(data.notes[0]?.id || null);
-      await garbageCollectMediaIds(collectAllMediaIds(data.notes));
+      const stampedNotes = await applyLoadedWorkspace(data.subjects, data.notes);
+      folderDirtyRef.current = false;
+      folderNeedsPermissionRef.current = false;
       setFolderNeedsPermission(false);
-      showToast(`Loaded ${data.notes.length} notes from "${folderHandle.name}"!`);
+      const syncAt = raw.exportedAt || Date.now();
+      setLastFolderSync(syncAt);
+      await setMetaValue('lastFolderExportAt', syncAt);
+      showToast(`Loaded ${stampedNotes.length} notes from "${handle.name}"!`);
     } catch (err) {
       showToast(err.message || 'Could not load backup from folder.');
     }
@@ -1111,9 +1316,13 @@ export default function App() {
 
   const handleDisconnectFolder = async () => {
     await clearSavedFolderHandle();
+    folderHandleRef.current = null;
+    folderNeedsPermissionRef.current = false;
+    folderDirtyRef.current = false;
     setFolderHandle(null);
     setFolderNeedsPermission(false);
     setLastFolderSync(null);
+    await setMetaValue('lastFolderExportAt', null);
     showToast('Disconnected PC folder sync (notes remain saved in IndexedDB).');
   };
 
@@ -1129,14 +1338,9 @@ export default function App() {
           const parsed = JSON.parse(reader.result);
           const sanitized = sanitizeWorkspaceBackup(parsed);
           const clean = await offloadBackupNotesMedia(sanitized);
-          fullSaveRef.current = true;
-          notesRef.current = clean.notes;
-          setSubjects(clean.subjects);
-          setNotes(clean.notes);
-          setActiveSubjectId(clean.subjects[0]?.id || null);
-          setActiveNoteId(clean.notes[0]?.id || null);
-          await garbageCollectMediaIds(collectAllMediaIds(clean.notes));
-          showToast(`Restored ${clean.notes.length} notes from backup file!`);
+          const stamped = await applyLoadedWorkspace(clean.subjects, clean.notes);
+          folderDirtyRef.current = true;
+          showToast(`Restored ${stamped.length} notes from backup file!`);
         } catch (err) {
           showToast(err?.message || 'Could not parse JSON backup file.');
         }
@@ -1276,6 +1480,17 @@ export default function App() {
     if (mod && activeView === 'editor' && modalsClosed && !inModal && !inSidebar) {
       const code = e.code;
       const keyLower = e.key.toLowerCase();
+      if (code === 'KeyS' || keyLower === 's') {
+        e.preventDefault();
+        void flushAllSaves({ forceFolder: true }).then((syncRes) => {
+          showToast(
+            syncRes
+              ? `Saved offline & synced to "${folderHandleRef.current?.name || 'folder'}"!`
+              : 'Saved offline to local storage!'
+          );
+        });
+        return;
+      }
       if (code === 'KeyP' || keyLower === 'p') {
         e.preventDefault();
         void handlePrintPdf('paginated');
@@ -1388,12 +1603,17 @@ export default function App() {
         activeSubjectId={activeSubjectId}
         activeNoteId={activeNoteId}
         onSelectSubject={(id) => {
+          flushAllTextBlocks();
           handleSelectSubject(id);
           setActiveView('editor');
         }}
         onSelectNote={(id) => {
+          flushAllTextBlocks();
           setActiveNoteId(id);
           setActiveView('editor');
+          if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+            setSidebarOpen(false);
+          }
         }}
         onCreateSubject={(sub) => {
           handleCreateSubject(sub);

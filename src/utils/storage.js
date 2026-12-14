@@ -669,7 +669,14 @@ export function sanitizeWorkspaceBackup(raw) {
       };
     });
 
-  return { subjects, notes };
+  const parsedExportedAt =
+    typeof raw.exportedAt === 'string' ? Date.parse(raw.exportedAt) : NaN;
+
+  return {
+    subjects,
+    notes,
+    exportedAt: Number.isFinite(parsedExportedAt) ? parsedExportedAt : null,
+  };
 }
 
 export async function folderHasExistingBackup(dirHandle) {
@@ -710,7 +717,7 @@ export function mergeWorkspaces(localSubjects, localNotes, folderSubjects, folde
   }
   for (const n of folderNotes) {
     const existing = noteMap.get(n.id);
-    if (!existing || (n.updatedAt || 0) >= (existing.updatedAt || 0)) {
+    if (!existing || (n.updatedAt || 0) > (existing.updatedAt || 0)) {
       noteMap.set(n.id, n);
     }
   }
