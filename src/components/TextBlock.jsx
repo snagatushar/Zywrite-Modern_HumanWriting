@@ -9,12 +9,16 @@ import {
   buildSafeDomFragment,
 } from '../utils/sanitizeHtml';
 import { extractClipboardImageFile } from '../utils/mediaStore';
-import { extractTablesAndTextFromClipboard } from '../utils/tableParser';
+import {
+  extractTablesAndTextFromClipboard,
+  convertLooseTextToTableBlock,
+} from '../utils/tableParser';
 import { validateAndReadImageFile } from './ImageBlock';
 
 const SLASH_ITEMS = [
   { id: 'diagram', label: '/diagram', desc: 'Hand-drawn canvas sketch' },
   { id: 'table', label: '/table', desc: 'Comparison or grid table' },
+  { id: 'to-table', label: '/totable', desc: 'Convert this text block into a table' },
   { id: 'todo', label: '/todo', desc: 'Interactive study checklist' },
   { id: 'code', label: '/code', desc: 'Syntax code snippet box' },
   { id: 'sticky', label: '/sticky', desc: 'Key point / formula callout' },
@@ -525,6 +529,56 @@ const TextBlock = memo(function TextBlock({
     onInsertImageAtCursor(block.id, splitData, initialSrc);
   };
 
+  const convertToTable = () => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+    const el = editorRef.current;
+    const range = restoreSelection();
+    if (el && range && !range.collapsed && el.contains(range.commonAncestorContainer)) {
+      const selectedPlain = range.toString();
+      const tbl = convertLooseTextToTableBlock(selectedPlain);
+      if (tbl && typeof onInsertClipboardContent === 'function') {
+        const beforeRange = document.createRange();
+        beforeRange.selectNodeContents(el);
+        beforeRange.setEnd(range.startContainer, range.startOffset);
+
+        const afterRange = document.createRange();
+        afterRange.selectNodeContents(el);
+        afterRange.setStart(range.endContainer, range.endOffset);
+
+        const beforeDiv = document.createElement('div');
+        beforeDiv.appendChild(beforeRange.cloneContents());
+        const afterDiv = document.createElement('div');
+        afterDiv.appendChild(afterRange.cloneContents());
+
+        const beforeHtml = sanitizeRichHtml(beforeDiv.innerHTML);
+        const afterHtml = sanitizeRichHtml(afterDiv.innerHTML);
+        const beforeText = htmlToPlainText(beforeHtml).trimEnd();
+        const afterText = htmlToPlainText(afterHtml).trimStart();
+        const hasBefore = beforeText.trim().length > 0;
+        const hasAfter = afterText.trim().length > 0;
+
+        let splitPayload = { position: 'empty' };
+        if (hasBefore && hasAfter) {
+          splitPayload = { position: 'split', beforeHtml, beforeText, afterHtml, afterText };
+        } else if (hasBefore && !hasAfter) {
+          splitPayload = { position: 'replace-tail', beforeHtml, beforeText };
+        } else if (!hasBefore && hasAfter) {
+          splitPayload = { position: 'replace-head', afterHtml, afterText };
+        }
+        onInsertClipboardContent(block.id, splitPayload, [{ kind: 'table', table: tbl }]);
+        return;
+      }
+    }
+
+    const fullText = el ? el.innerText : latestBlockRef.current.content || '';
+    const tbl = convertLooseTextToTableBlock(fullText);
+    if (tbl && typeof onInsertClipboardContent === 'function') {
+      onInsertClipboardContent(block.id, { position: 'empty' }, [{ kind: 'table', table: tbl }]);
+    } else {
+      onInsertTableAfter(block.id);
+    }
+  };
+
   const liveActionsRef = useRef({});
   liveActionsRef.current = {
     toggleBold,
@@ -547,6 +601,7 @@ const TextBlock = memo(function TextBlock({
       emitChangeImmediate({ historyMode: 'checkpoint' });
       onInsertTableAfter(block.id);
     },
+    convertToTable,
     insertChecklistAfter: () => {
       emitChangeImmediate({ historyMode: 'checkpoint' });
       onInsertChecklistAfter?.(block.id);
@@ -583,6 +638,7 @@ const TextBlock = memo(function TextBlock({
       splitAndInsertDiagram: () => liveActionsRef.current.splitAndInsertDiagram(),
       splitAndInsertImage: () => liveActionsRef.current.splitAndInsertImage(),
       insertTableAfter: () => liveActionsRef.current.insertTableAfter(),
+      convertToTable: () => liveActionsRef.current.convertToTable(),
       insertChecklistAfter: () => liveActionsRef.current.insertChecklistAfter(),
       insertCodeAfter: () => liveActionsRef.current.insertCodeAfter(),
       insertStickyAfter: () => liveActionsRef.current.insertStickyAfter(),
@@ -651,6 +707,7 @@ const TextBlock = memo(function TextBlock({
     emitChangeImmediate({ historyMode: 'checkpoint' });
     if (item.id === 'diagram') splitAndInsertDiagram();
     else if (item.id === 'table') onInsertTableAfter(block.id);
+    else if (item.id === 'to-table') convertToTable();
     else if (item.id === 'todo') onInsertChecklistAfter?.(block.id);
     else if (item.id === 'code') onInsertCodeAfter?.(block.id);
     else if (item.id === 'sticky') onInsertStickyAfter(block.id);

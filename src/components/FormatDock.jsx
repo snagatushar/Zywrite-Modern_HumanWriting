@@ -297,6 +297,17 @@ const FormatDock = memo(function FormatDock({
             type="button"
             className="dock-action-btn"
             disabled={disabled}
+            title="Convert selected lines or aligned paragraph into an editable table"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => actions?.convertToTable?.()}
+          >
+            <Table2 size={13} />
+            <span>Text → Table</span>
+          </button>
+          <button
+            type="button"
+            className="dock-action-btn"
+            disabled={disabled}
             title="Insert interactive study checklist below"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => actions?.insertChecklistAfter?.()}

@@ -737,6 +737,7 @@ export default function App() {
       splitAndInsertDiagram: () => invoke('splitAndInsertDiagram'),
       splitAndInsertImage: () => invoke('splitAndInsertImage'),
       insertTableAfter: () => invoke('insertTableAfter'),
+      convertToTable: () => invoke('convertToTable'),
       insertChecklistAfter: () => invoke('insertChecklistAfter'),
       insertCodeAfter: () => invoke('insertCodeAfter'),
       insertStickyAfter: () => invoke('insertStickyAfter'),
@@ -1379,6 +1380,39 @@ export default function App() {
               syncToken: t2,
             }
           );
+        } else if (pos === 'replace-tail' && splitData) {
+          syncSeqRef.current += 1;
+          const t1 = syncSeqRef.current;
+          const tail =
+            idx === nextBlocks.length - 1
+              ? [{ id: makeId('blk'), type: 'text', content: '', html: '' }]
+              : [];
+          nextBlocks.splice(
+            idx,
+            1,
+            {
+              ...target,
+              content: splitData.beforeText,
+              html: splitData.beforeHtml,
+              syncToken: t1,
+            },
+            ...insertedBlocks,
+            ...tail
+          );
+        } else if (pos === 'replace-head' && splitData) {
+          syncSeqRef.current += 1;
+          const t2 = syncSeqRef.current;
+          nextBlocks.splice(
+            idx,
+            1,
+            ...insertedBlocks,
+            {
+              ...target,
+              content: splitData.afterText,
+              html: splitData.afterHtml,
+              syncToken: t2,
+            }
+          );
         } else if (pos === 'before') {
           nextBlocks.splice(idx, 0, ...insertedBlocks);
         } else if (pos === 'empty') {
@@ -1396,7 +1430,7 @@ export default function App() {
         }
         return { ...note, blocks: nextBlocks };
       });
-      showToast('Pasted table into your notebook!');
+      showToast('Converted into editable table!');
     },
     [updateActiveNote]
   );
