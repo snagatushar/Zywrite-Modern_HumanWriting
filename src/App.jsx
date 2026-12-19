@@ -378,60 +378,74 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const ws = await loadWorkspace();
-      if (cancelled) return;
-
-      let initSubjects = ws.subjects;
-      let initNotes = ws.notes;
-
-      if (!initSubjects || initSubjects.length === 0) {
-        initSubjects = STARTER_SUBJECTS;
-        initNotes = STARTER_NOTES;
-        await saveWorkspace(initSubjects, initNotes);
-      }
-
-      let backendName = ws.backend;
-      const handle = await getSavedFolderHandle();
+      let initSubjects = STARTER_SUBJECTS;
+      let initNotes = STARTER_NOTES;
+      let backendName = 'indexeddb';
+      let handle = null;
       let folderPermOk = false;
       let loadedFromFolderMsg = '';
-      if (handle && !cancelled) {
-        folderPermOk = await verifyFolderPermission(handle, false);
-        if (folderPermOk) {
-          try {
-            if (await folderHasExistingBackup(handle)) {
-              const raw = await importFromLocalFolder(handle);
-              const lastKnownExport = Number(await getMetaValue('lastFolderExportAt')) || 0;
-              const diskIsNewer = Boolean(raw.exportedAt && raw.exportedAt > lastKnownExport + 500);
-              const untouchedStarter = isUntouchedStarterWorkspace(initSubjects, initNotes);
-              if (
-                (untouchedStarter || diskIsNewer) &&
-                (raw.subjects.length > 0 || raw.notes.length > 0)
-              ) {
-                const clean = await offloadBackupNotesMedia(raw);
-                const merged = untouchedStarter
-                  ? { subjects: clean.subjects, notes: clean.notes }
-                  : mergeWorkspaces(initSubjects, initNotes, clean.subjects, clean.notes);
-                initSubjects = merged.subjects;
-                initNotes = merged.notes;
-                backendName = await saveWorkspace(initSubjects, initNotes);
-                const syncAt = raw.exportedAt || Date.now();
-                await setMetaValue('lastFolderExportAt', syncAt);
-                setLastFolderSync(syncAt);
-                loadedFromFolderMsg = untouchedStarter
-                  ? `Loaded ${initNotes.length} notes from "${handle.name}"!`
-                  : `Synced newer updates from "${handle.name}"!`;
+      let savedSubId = null;
+      let savedNoteId = null;
+
+      try {
+        const ws = await loadWorkspace();
+        if (cancelled) return;
+
+        if (ws.subjects && ws.subjects.length > 0) {
+          initSubjects = ws.subjects;
+          initNotes = ws.notes;
+        } else {
+          await saveWorkspace(initSubjects, initNotes);
+        }
+        backendName = ws.backend || 'indexeddb';
+
+        try {
+          handle = await getSavedFolderHandle();
+        } catch {
+          handle = null;
+        }
+
+        if (handle && !cancelled) {
+          folderPermOk = await verifyFolderPermission(handle, false);
+          if (folderPermOk) {
+            try {
+              if (await folderHasExistingBackup(handle)) {
+                const raw = await importFromLocalFolder(handle);
+                const lastKnownExport = Number(await getMetaValue('lastFolderExportAt')) || 0;
+                const diskIsNewer = Boolean(raw.exportedAt && raw.exportedAt > lastKnownExport + 500);
+                const untouchedStarter = isUntouchedStarterWorkspace(initSubjects, initNotes);
+                if (
+                  (untouchedStarter || diskIsNewer) &&
+                  (raw.subjects.length > 0 || raw.notes.length > 0)
+                ) {
+                  const clean = await offloadBackupNotesMedia(raw);
+                  const merged = untouchedStarter
+                    ? { subjects: clean.subjects, notes: clean.notes }
+                    : mergeWorkspaces(initSubjects, initNotes, clean.subjects, clean.notes);
+                  initSubjects = merged.subjects;
+                  initNotes = merged.notes;
+                  backendName = await saveWorkspace(initSubjects, initNotes);
+                  const syncAt = raw.exportedAt || Date.now();
+                  await setMetaValue('lastFolderExportAt', syncAt);
+                  setLastFolderSync(syncAt);
+                  loadedFromFolderMsg = untouchedStarter
+                    ? `Loaded ${initNotes.length} notes from "${handle.name}"!`
+                    : `Synced newer updates from "${handle.name}"!`;
+                }
               }
+            } catch {
+              // Keep existing workspace if startup folder read fails
             }
-          } catch {
-            // Keep existing workspace if startup folder read fails
           }
         }
+
+        savedSubId = await getMetaValue('activeSubjectId');
+        savedNoteId = await getMetaValue('activeNoteId');
+      } catch {
+        // Guarantee UI opens cleanly even if storage backend initialization fails
       }
 
       if (cancelled) return;
-
-      const savedSubId = await getMetaValue('activeSubjectId');
-      const savedNoteId = await getMetaValue('activeNoteId');
 
       const validSub =
         initSubjects.find((s) => s.id === savedSubId) || initSubjects[0];

@@ -34,10 +34,6 @@ const FALLBACK_RELEASES_URL =
 let authorizedFolderPath = null;
 let mainWindow = null;
 
-// Keep Electron/V8 memory footprint compact on desktop devices
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=384 --optimize-for-size');
-app.commandLine.appendSwitch('renderer-process-limit', '2');
-
 // Register secure standard scheme before app ready so IndexedDB, ES modules & CSP 'self' work identically to HTTPS
 protocol.registerSchemesAsPrivileged([
   {
@@ -78,13 +74,18 @@ function isAllowedExternalUrl(rawUrl) {
   }
 }
 
+function getUrlSchemeHost(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.protocol}//${parsed.host}`.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 function getAllowedAppOrigin() {
   if (IS_DEV && process.env.VITE_DEV_SERVER_URL) {
-    try {
-      return new URL(process.env.VITE_DEV_SERVER_URL).origin;
-    } catch {
-      return '';
-    }
+    return getUrlSchemeHost(process.env.VITE_DEV_SERVER_URL);
   }
   return APP_ORIGIN;
 }
@@ -93,11 +94,7 @@ function isTrustedSender(event) {
   const frameUrl = event?.senderFrame?.url || '';
   const allowedOrigin = getAllowedAppOrigin();
   if (!frameUrl || !allowedOrigin) return false;
-  try {
-    return new URL(frameUrl).origin === allowedOrigin;
-  } catch {
-    return false;
-  }
+  return getUrlSchemeHost(frameUrl) === allowedOrigin;
 }
 
 function getFolderConfigFilePath() {
@@ -563,12 +560,7 @@ function createMainWindow() {
 
   win.webContents.on('will-navigate', (event, targetUrl) => {
     const allowedOrigin = getAllowedAppOrigin();
-    let targetOrigin = '';
-    try {
-      targetOrigin = new URL(targetUrl).origin;
-    } catch {
-      targetOrigin = '';
-    }
+    const targetOrigin = getUrlSchemeHost(targetUrl);
     if (!targetOrigin || targetOrigin !== allowedOrigin) {
       event.preventDefault();
       if (isAllowedExternalUrl(targetUrl)) {
