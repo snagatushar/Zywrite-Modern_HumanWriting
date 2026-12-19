@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import PaperSvgBackdrop from './PaperSvgBackdrop';
 import { HANDWRITING_FONTS, INK_COLORS } from '../constants/styles';
 import { useMediaUrl } from '../utils/useMediaUrl';
@@ -116,8 +116,8 @@ export function buildBookSpreads(note, sheetEl, noteStyle) {
   const fontMeta =
     HANDWRITING_FONTS.find((f) => f.id === noteStyle.fontId) || HANDWRITING_FONTS[0];
 
-  // Capture rendered canvas images directly from the live DOM
-  const canvasImages = {};
+  // Capture rendered canvas images directly from the live DOM using a safe Map (no prototype-key issues)
+  const canvasImages = new Map();
   if (sheetEl) {
     const diagramCards = sheetEl.querySelectorAll('.note-diagram-card');
     const diagramBlocks = (note.blocks || []).filter((b) => b.type === 'diagram');
@@ -126,7 +126,7 @@ export function buildBookSpreads(note, sheetEl, noteStyle) {
       const blk = diagramBlocks[idx];
       if (canvas && blk) {
         try {
-          canvasImages[blk.id] = canvas.toDataURL('image/png');
+          canvasImages.set(blk.id, canvas.toDataURL('image/png'));
         } catch {
           // ignore tainted canvas if any
         }
@@ -199,7 +199,7 @@ export function buildBookSpreads(note, sheetEl, noteStyle) {
       pages[pages.length - 1].push({
         ...block,
         type: 'diagram-img',
-        dataUrl: canvasImages[block.id] || null,
+        dataUrl: canvasImages.get(block.id) || null,
       });
       usedH += h + 12;
     } else if (block.type === 'image' && block.src) {
@@ -225,6 +225,22 @@ export function buildBookSpreads(note, sheetEl, noteStyle) {
       }
       pages[pages.length - 1].push(block);
       usedH += h + 12;
+    } else if (block.type === 'checklist') {
+      const itemCount = Math.max(1, (block.items || []).length);
+      const h = 42 + itemCount * 28;
+      if (usedH + h > maxHForCurrent() && pages[pages.length - 1].length > 0) {
+        startNewPage();
+      }
+      pages[pages.length - 1].push(block);
+      usedH += h + 12;
+    } else if (block.type === 'code') {
+      const lines = Math.max(3, (block.content || '').split('\n').length);
+      const h = 50 + Math.min(340, lines * 20);
+      if (usedH + h > maxHForCurrent() && pages[pages.length - 1].length > 0) {
+        startNewPage();
+      }
+      pages[pages.length - 1].push(block);
+      usedH += h + 12;
     }
   }
 
@@ -239,7 +255,7 @@ export function buildBookSpreads(note, sheetEl, noteStyle) {
   return spreads;
 }
 
-export default function BookPrintView({
+const BookPrintView = memo(function BookPrintView({
   spreads,
   note,
   subject,
@@ -443,6 +459,45 @@ export default function BookPrintView({
                 );
               }
 
+              if (blk.type === 'checklist') {
+                return (
+                  <div key={blk.id} className="book-checklist-box">
+                    {blk.title && (
+                      <div
+                        className="book-sticky-label"
+                        style={{ fontFamily: fontMeta.family }}
+                      >
+                        {blk.title}
+                      </div>
+                    )}
+                    {(blk.items || []).map((it) => (
+                      <div
+                        key={it.id}
+                        className="book-check-row"
+                        style={{ fontFamily: fontMeta.family, color: inkMeta.hex }}
+                      >
+                        <span>{it.done ? '☑' : '☐'}</span>
+                        <span style={it.done ? { textDecoration: 'line-through', opacity: 0.7 } : undefined}>
+                          {it.text}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              }
+
+              if (blk.type === 'code') {
+                return (
+                  <div key={blk.id} className="book-code-box">
+                    <div className="book-code-head">
+                      {blk.language || 'Code'}
+                      {blk.title ? ` — ${blk.title}` : ''}
+                    </div>
+                    <pre className="book-code-pre">{blk.content || ''}</pre>
+                  </div>
+                );
+              }
+
               return null;
             })}
           </div>
@@ -472,4 +527,6 @@ export default function BookPrintView({
       ))}
     </div>
   );
-}
+});
+
+export default BookPrintView;

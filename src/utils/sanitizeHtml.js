@@ -15,6 +15,8 @@ const ALLOWED_TAGS = new Set([
   'I',
   'EM',
   'U',
+  'S',
+  'DEL',
   'MARK',
   'SPAN',
   'BR',
@@ -27,7 +29,8 @@ const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
 const SAFE_RGB_COLOR_RE =
   /^rgba?\(\d{1,3},\s?\d{1,3},\s?\d{1,3}(?:,\s?(?:0|1|0?\.\d{1,6}))?\)$/;
 const SAFE_SIZE_RE = /^\d{1,3}(?:\.\d{1,2})?px$/i;
-const SAFE_FONT_RE = /^['"]?[a-zA-Z0-9 -]{1,50}['"]?(?:,\s?(?:cursive|sans-serif|serif))?$/;
+const SAFE_FONT_RE =
+  /^(?:'[a-zA-Z0-9 -]{1,50}'|"[a-zA-Z0-9 -]{1,50}"|[a-zA-Z0-9 -]{1,50})(?:,\s?(?:cursive|sans-serif|serif|monospace))?$/;
 
 function isSafeCssColor(val) {
   if (typeof val !== 'string' || val.length > 80) return false;
@@ -155,8 +158,19 @@ function buildCleanedNode(node, state, depth) {
     ) {
       el.style.fontFamily = style.fontFamily.trim();
     }
-    if (style.textDecorationLine === 'underline' || style.textDecoration === 'underline') {
-      el.style.textDecoration = 'underline';
+    if (
+      style.textDecorationLine === 'underline' ||
+      style.textDecoration === 'underline' ||
+      style.textDecorationLine === 'line-through' ||
+      style.textDecoration === 'line-through'
+    ) {
+      el.style.textDecoration =
+        style.textDecorationLine === 'line-through' || style.textDecoration === 'line-through'
+          ? 'line-through'
+          : 'underline';
+    }
+    if (style.fontStyle === 'italic') {
+      el.style.fontStyle = 'italic';
     }
   }
 

@@ -15,6 +15,12 @@ import {
   Sparkles,
   Layers,
   Keyboard,
+  Table2,
+  CheckSquare,
+  Search,
+  EyeOff,
+  Sigma,
+  Smartphone,
 } from 'lucide-react';
 import {
   detectClientOs,
@@ -23,23 +29,29 @@ import {
 } from './ShortcutsModal';
 
 const KEY_FEATURES = [
-  { icon: BookOpen, text: 'Subject-wise notebook organization' },
-  { icon: Sparkles, text: 'Paste-friendly text cleaner & human-feel editor' },
-  { icon: PenTool, text: '12 bundled handwriting-style fonts' },
-  { icon: Layers, text: 'Inline drawing & diagram canvas anywhere' },
-  { icon: BookOpen, text: 'Customizable paper backgrounds (Ruled, Grid, Dotted, Blank)' },
-  { icon: HardDrive, text: 'Automatic local PC saving (IndexedDB + Folder Sync)' },
-  { icon: WifiOff, text: '100% offline access (PWA installable)' },
-  { icon: FileDown, text: 'PDF print export and portable JSON backups' },
+  { icon: BookOpen, text: 'Subject-wise notes, pinning, tags & global cross-subject search' },
+  { icon: Sparkles, text: 'Smart paste cleaner, slash commands (/), & HTML/Markdown table paste' },
+  { icon: PenTool, text: '12 bundled offline handwriting fonts, 7 inks & inline word coloring' },
+  { icon: Table2, text: 'Grid Table Builder (up to 8 cols), templates & Markdown table copy' },
+  { icon: CheckSquare, text: 'Interactive Study Checklists, Syntax Code Boxes & Callout Stickies' },
+  { icon: Layers, text: 'Inline hand-drawn Canvas diagrams & direct image attachment storage' },
+  { icon: Sigma, text: 'Quick Math & Science symbol picker (θ, α, π, ∑, ∫, √, →...)' },
+  { icon: EyeOff, text: 'Revision Quiz Mode (blur highlights & table answers to test recall)' },
+  { icon: BookOpen, text: '4 SVG paper styles (Ruled, Grid, Dotted, Blank) preserved in PDFs' },
+  { icon: HardDrive, text: '350ms IndexedDB vault + Smart PC Folder Sync (Browser & Desktop)' },
+  { icon: FileDown, text: '3 PDF export modes (Page by Page, Book Spread, Full 1-Page) & .md export' },
+  { icon: Smartphone, text: 'Responsive mobile UI + standalone Desktop & Android (.apk) apps' },
 ];
 
 const TECH_STACK = [
-  'React.js',
+  'React 18',
   'JavaScript',
   'IndexedDB',
   'File System Access API',
-  'HTML5 Canvas',
+  'HTML5 Canvas & SVG',
   'Progressive Web App (PWA)',
+  'Electron Desktop',
+  'Capacitor Android',
   'Vite',
 ];
 

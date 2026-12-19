@@ -1,6 +1,6 @@
 import React, { memo } from 'react';
 import { ChevronUp, ChevronDown, Trash2 } from 'lucide-react';
-import { HIGHLIGHT_COLORS } from '../constants/styles';
+import { HIGHLIGHT_COLORS, CALLOUT_PRESETS } from '../constants/styles';
 import { getHumanMicroStyle } from '../utils/humanizer';
 
 const StickyBlock = memo(function StickyBlock({
@@ -17,7 +17,19 @@ const StickyBlock = memo(function StickyBlock({
 }) {
   const colorMeta =
     HIGHLIGHT_COLORS.find((c) => c.id === block.color) || HIGHLIGHT_COLORS[0];
+  const presetMeta =
+    CALLOUT_PRESETS.find((p) => p.id === colorMeta.id) || CALLOUT_PRESETS[0];
   const microStyle = getHumanMicroStyle(block.id, humanize, { allowRotate: true });
+
+  const applyPreset = (preset) => {
+    const isDefaultOrBlank =
+      !block.label || CALLOUT_PRESETS.some((p) => p.label === block.label);
+    onChange({
+      ...block,
+      color: preset.id,
+      label: isDefaultOrBlank ? preset.label : block.label,
+    });
+  };
 
   return (
     <div
@@ -31,12 +43,25 @@ const StickyBlock = memo(function StickyBlock({
       }}
     >
       <div className="sticky-tape" />
+      <div className="sticky-preset-strip no-print">
+        {CALLOUT_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            className={`sticky-preset-chip ${colorMeta.id === preset.id ? 'active' : ''}`}
+            onClick={() => applyPreset(preset)}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+
       <div className="sticky-header">
         <input
           type="text"
           className="sticky-label-input"
           style={{ fontFamily }}
-          placeholder="Key Point / Formula..."
+          placeholder={presetMeta.titlePlaceholder}
           value={block.label || ''}
           onChange={(e) => onChange({ ...block, label: e.target.value })}
         />

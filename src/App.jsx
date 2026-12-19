@@ -1,5 +1,22 @@
-import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { PenTool, ImagePlus, Type, StickyNote, Table2, Plus, Download, RefreshCw, X } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import {
+  PenTool,
+  ImagePlus,
+  Type,
+  StickyNote,
+  Table2,
+  Plus,
+  Download,
+  RefreshCw,
+  X,
+  CheckSquare,
+  Code2,
+  Search,
+  ChevronUp,
+  ChevronDown,
+  Pin,
+  Tag,
+} from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Toolbar from './components/Toolbar';
 import FormatDock from './components/FormatDock';
@@ -8,13 +25,15 @@ import DiagramBlock from './components/DiagramBlock';
 import ImageBlock from './components/ImageBlock';
 import StickyBlock from './components/StickyBlock';
 import TableBlock from './components/TableBlock';
+import ChecklistBlock from './components/ChecklistBlock';
+import CodeBlock from './components/CodeBlock';
 import PaperSvgBackdrop from './components/PaperSvgBackdrop';
 import BookPrintView, { buildBookSpreads } from './components/BookPrintView';
 import PasteWizardModal from './components/PasteWizardModal';
 import StorageModal from './components/StorageModal';
 import ShortcutsModal from './components/ShortcutsModal';
-import InstallGuidePage from './components/InstallGuidePage';
-import AboutPage from './components/AboutPage';
+const InstallGuidePage = lazy(() => import('./components/InstallGuidePage'));
+const AboutPage = lazy(() => import('./components/AboutPage'));
 import {
   DEFAULT_NOTE_STYLE,
   HANDWRITING_FONTS,
@@ -42,7 +61,9 @@ import {
   offloadBackupNotesMedia,
   garbageCollectMediaIds,
   collectAllMediaIds,
+  downloadSingleNoteMarkdown,
 } from './utils/storage';
+import { plainTextToSafeHtml } from './utils/sanitizeHtml';
 import {
   extractClipboardImageFile,
   processAndStoreImageFile,
@@ -52,10 +73,37 @@ import {
 } from './utils/mediaStore';
 import { createId } from './utils/id';
 
-const MAX_UNDO_STEPS = 40;
+const MAX_UNDO_STEPS = 25;
+const MAX_UNDO_TOTAL_CHARS = 3500000;
 
 function makeId(prefix) {
   return createId(prefix);
+}
+
+function countWordsInString(str) {
+  if (!str) return 0;
+  let words = 0;
+  let inWord = false;
+  for (let i = 0; i < str.length; i += 1) {
+    const c = str.charCodeAt(i);
+    const isSpace = c === 32 || c === 10 || c === 13 || c === 9;
+    if (isSpace) {
+      inWord = false;
+    } else if (!inWord) {
+      words += 1;
+      inWord = true;
+    }
+  }
+  return words;
+}
+
+function estimateSnapshotChars(snap) {
+  if (!snap) return 0;
+  let total = (snap.title || '').length;
+  for (const b of snap.blocks || []) {
+    total += (b.content || '').length + (b.html || '').length;
+  }
+  return total;
 }
 
 function makeNoteSnapshot(note) {
@@ -101,6 +149,12 @@ export default function App() {
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [bookSpreads, setBookSpreads] = useState(null);
+  const [quizMode, setQuizMode] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findMatchIdx, setFindMatchIdx] = useState(0);
+  const [tagDraft, setTagDraft] = useState('');
+  const findInputRef = useRef(null);
 
   // PC Folder Sync state
   const [folderHandle, setFolderHandle] = useState(null);
@@ -121,13 +175,15 @@ export default function App() {
 
   const saveTimerRef = useRef(null);
   const folderSyncTimerRef = useRef(null);
+  const mediaGcTimerRef = useRef(null);
   const dirtyNoteIdsRef = useRef(new Set());
+  const dirtyFolderNoteIdsRef = useRef(new Set());
   const subjectsDirtyRef = useRef(false);
   const fullSaveRef = useRef(false);
   const folderDirtyRef = useRef(false);
   const folderSyncInFlightRef = useRef(false);
   const folderSyncQueuedRef = useRef(false);
-  const blockActionsRef = useRef({});
+  const blockActionsRef = useRef(new Map());
   const sheetRef = useRef(null);
   const [focusedBlockId, setFocusedBlockId] = useState(null);
   const focusedBlockIdRef = useRef(null);
@@ -181,7 +237,7 @@ export default function App() {
   }, []);
 
   const flushAllTextBlocks = useCallback(() => {
-    Object.values(blockActionsRef.current).forEach((acts) => {
+    blockActionsRef.current.forEach((acts) => {
       acts?.flushPending?.();
     });
   }, []);
@@ -244,13 +300,20 @@ export default function App() {
 
     folderSyncInFlightRef.current = true;
     folderDirtyRef.current = false;
+    const changedNoteIds = force ? null : new Set(dirtyFolderNoteIdsRef.current);
+    dirtyFolderNoteIdsRef.current.clear();
     try {
-      const res = await syncAllToLocalFolder(handle, subjectsRef.current, notesRef.current);
+      const res = await syncAllToLocalFolder(handle, subjectsRef.current, notesRef.current, {
+        changedNoteIds,
+      });
       setLastFolderSync(res.at);
       void setMetaValue('lastFolderExportAt', res.at);
       return res;
     } catch {
       folderDirtyRef.current = true;
+      if (changedNoteIds) {
+        changedNoteIds.forEach((id) => dirtyFolderNoteIdsRef.current.add(id));
+      }
       setFolderNeedsPermission(true);
       return null;
     } finally {
@@ -272,10 +335,11 @@ export default function App() {
   );
 
   const registerBlockActions = useCallback((blockId, actionsObj) => {
+    if (!blockId) return;
     if (actionsObj) {
-      blockActionsRef.current[blockId] = actionsObj;
+      blockActionsRef.current.set(blockId, actionsObj);
     } else {
-      delete blockActionsRef.current[blockId];
+      blockActionsRef.current.delete(blockId);
     }
   }, []);
 
@@ -437,7 +501,7 @@ export default function App() {
           setUpdateCheckStatus(
             res?.offline
               ? 'Offline — connect to the internet to check for updates.'
-              : `You are on the latest version (v${res?.currentVersion || '1.0.0'}).`
+              : `You are on the latest version (v${res?.currentVersion || '1.1.0'}).`
           );
         }
         return;
@@ -497,6 +561,7 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (mediaGcTimerRef.current) clearTimeout(mediaGcTimerRef.current);
     };
   }, []);
 
@@ -537,7 +602,7 @@ export default function App() {
       if (folderSyncTimerRef.current) clearTimeout(folderSyncTimerRef.current);
       folderSyncTimerRef.current = setTimeout(() => {
         void flushFolderSyncNow();
-      }, 1200);
+      }, 3000);
     }
 
     return () => {
@@ -565,28 +630,106 @@ export default function App() {
     };
   }, [flushAllSaves]);
 
-  const activeSubject = subjects.find((s) => s.id === activeSubjectId) || subjects[0];
-  const activeNote = notes.find((n) => n.id === activeNoteId) || null;
+  const activeSubject = useMemo(
+    () => subjects.find((s) => s.id === activeSubjectId) || subjects[0],
+    [subjects, activeSubjectId]
+  );
+  const activeNote = useMemo(
+    () => notes.find((n) => n.id === activeNoteId) || null,
+    [notes, activeNoteId]
+  );
 
-  const noteStyle = { ...DEFAULT_NOTE_STYLE, ...(activeNote?.style || {}) };
-  const fontMeta =
-    HANDWRITING_FONTS.find((f) => f.id === noteStyle.fontId) || HANDWRITING_FONTS[0];
-  const inkMeta =
-    INK_COLORS.find((c) => c.id === noteStyle.inkId) || INK_COLORS[0];
+  const activeNoteStats = useMemo(() => {
+    if (!activeNote) return { words: 0, blocks: 0, readMins: 0 };
+    let words = 0;
+    for (const blk of activeNote.blocks || []) {
+      if (blk.type === 'text' || blk.type === 'sticky' || blk.type === 'code') {
+        words += countWordsInString(blk.content || '');
+      } else if (blk.type === 'table') {
+        words += countWordsInString(blk.title || '');
+        for (const h of blk.headers || []) words += countWordsInString(h);
+        for (const row of blk.rows || []) {
+          for (const cell of row || []) words += countWordsInString(cell);
+        }
+      } else if (blk.type === 'checklist') {
+        words += countWordsInString(blk.title || '');
+        for (const it of blk.items || []) words += countWordsInString(it.text || '');
+      }
+    }
+    return {
+      words,
+      blocks: (activeNote.blocks || []).length,
+      readMins: Math.max(1, Math.ceil(words / 180)),
+    };
+  }, [activeNote]);
 
-  const textBlocks = (activeNote?.blocks || []).filter((b) => b.type === 'text');
-  const effectiveTextBlock =
-    textBlocks.find((b) => b.id === focusedBlockId) || textBlocks[0] || null;
+  const findMatches = useMemo(() => {
+    const q = findOpen ? findQuery.trim().toLowerCase() : '';
+    if (!activeNote || !q) return [];
+    const matchedIds = [];
+    for (const blk of activeNote.blocks || []) {
+      let haystack = '';
+      if (blk.type === 'text' || blk.type === 'sticky' || blk.type === 'code') {
+        haystack = `${blk.label || ''} ${blk.title || ''} ${blk.content || ''}`;
+      } else if (blk.type === 'table') {
+        haystack = [blk.title || '', ...(blk.headers || []), ...(blk.rows || []).flat()].join(' ');
+      } else if (blk.type === 'checklist') {
+        haystack = [blk.title || '', ...(blk.items || []).map((i) => i.text || '')].join(' ');
+      } else if (blk.type === 'diagram' || blk.type === 'image') {
+        haystack = blk.caption || '';
+      }
+      if (haystack.toLowerCase().includes(q)) {
+        matchedIds.push(blk.id);
+      }
+    }
+    return matchedIds;
+  }, [activeNote, findQuery, findOpen]);
+
+  const scrollToFindMatch = useCallback(
+    (nextIdx) => {
+      if (findMatches.length === 0) return;
+      const wrapped = ((nextIdx % findMatches.length) + findMatches.length) % findMatches.length;
+      setFindMatchIdx(wrapped);
+      const targetId = findMatches[wrapped];
+      const node = sheetRef.current?.querySelector(`[data-block-id="${targetId}"]`);
+      node?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+    [findMatches]
+  );
+
+  const noteStyle = useMemo(
+    () => ({ ...DEFAULT_NOTE_STYLE, ...(activeNote?.style || {}) }),
+    [activeNote?.style]
+  );
+  const fontMeta = useMemo(
+    () => HANDWRITING_FONTS.find((f) => f.id === noteStyle.fontId) || HANDWRITING_FONTS[0],
+    [noteStyle.fontId]
+  );
+  const inkMeta = useMemo(
+    () => INK_COLORS.find((c) => c.id === noteStyle.inkId) || INK_COLORS[0],
+    [noteStyle.inkId]
+  );
+
+  const effectiveTextBlock = useMemo(() => {
+    const textBlocks = (activeNote?.blocks || []).filter((b) => b.type === 'text');
+    return textBlocks.find((b) => b.id === focusedBlockId) || textBlocks[0] || null;
+  }, [activeNote?.blocks, focusedBlockId]);
 
   const dockActions = useMemo(() => {
     if (!effectiveTextBlock) return null;
     const targetId = effectiveTextBlock.id;
     const invoke = (fnName, ...args) =>
-      blockActionsRef.current[targetId]?.[fnName]?.(...args);
+      blockActionsRef.current.get(targetId)?.[fnName]?.(...args);
     return {
       toggleBold: () => invoke('toggleBold'),
+      toggleItalic: () => invoke('toggleItalic'),
+      toggleStrike: () => invoke('toggleStrike'),
       toggleUnderline: () => invoke('toggleUnderline'),
       toggleWavyUnderline: () => invoke('toggleWavyUnderline'),
+      applyInkColor: (hex) => invoke('applyInkColor', hex),
+      insertSymbol: (sym) => invoke('insertSymbol', sym),
+      insertBulletList: () => invoke('insertBulletList'),
+      insertNumberedList: () => invoke('insertNumberedList'),
       applyHighlight: (rgba) => invoke('applyHighlight', rgba),
       clearHighlight: () => invoke('clearHighlight'),
       applyCustomSize: (px) => invoke('applyCustomSize', px),
@@ -594,6 +737,8 @@ export default function App() {
       splitAndInsertDiagram: () => invoke('splitAndInsertDiagram'),
       splitAndInsertImage: () => invoke('splitAndInsertImage'),
       insertTableAfter: () => invoke('insertTableAfter'),
+      insertChecklistAfter: () => invoke('insertChecklistAfter'),
+      insertCodeAfter: () => invoke('insertCodeAfter'),
       insertStickyAfter: () => invoke('insertStickyAfter'),
       cleanPasted: () => invoke('cleanPasted'),
       deleteBlock: () => invoke('deleteBlock'),
@@ -628,6 +773,14 @@ export default function App() {
           if (undoStackRef.current.length > MAX_UNDO_STEPS) {
             undoStackRef.current.shift();
           }
+          let totalChars = undoStackRef.current.reduce(
+            (sum, snap) => sum + estimateSnapshotChars(snap),
+            0
+          );
+          while (undoStackRef.current.length > 1 && totalChars > MAX_UNDO_TOTAL_CHARS) {
+            const removed = undoStackRef.current.shift();
+            totalChars -= estimateSnapshotChars(removed);
+          }
           redoStackRef.current = [];
         }
         lastPushMetaRef.current = {
@@ -641,6 +794,7 @@ export default function App() {
 
       const nextNote = { ...updatedRaw, updatedAt: Date.now() };
       dirtyNoteIdsRef.current.add(activeNoteId);
+      dirtyFolderNoteIdsRef.current.add(activeNoteId);
       const nextNotes = notesRef.current.map((n) => (n.id === activeNoteId ? nextNote : n));
       notesRef.current = nextNotes;
       setNotes(nextNotes);
@@ -674,6 +828,7 @@ export default function App() {
         updatedAt: Date.now(),
       };
       dirtyNoteIdsRef.current.add(activeNoteId);
+      dirtyFolderNoteIdsRef.current.add(activeNoteId);
       const nextNotes = notesRef.current.map((n) => (n.id === activeNoteId ? nextNote : n));
       notesRef.current = nextNotes;
       setNotes(nextNotes);
@@ -685,7 +840,7 @@ export default function App() {
   const handleUndo = useCallback(() => {
     if (!activeNoteId) return;
     if (focusedBlockIdRef.current) {
-      blockActionsRef.current[focusedBlockIdRef.current]?.flushPending?.();
+      blockActionsRef.current.get(focusedBlockIdRef.current)?.flushPending?.();
     }
     if (undoStackRef.current.length === 0) return;
     const currentNote = notesRef.current.find((n) => n.id === activeNoteId);
@@ -747,9 +902,9 @@ export default function App() {
       ],
     };
     subjectsDirtyRef.current = true;
-    subjectsDirtyRef.current = true;
     folderDirtyRef.current = true;
     dirtyNoteIdsRef.current.add(firstNote.id);
+    dirtyFolderNoteIdsRef.current.add(firstNote.id);
     subjectsRef.current = [...subjectsRef.current, newSub];
     notesRef.current = [firstNote, ...notesRef.current];
     setSubjects((prev) => [...prev, newSub]);
@@ -804,6 +959,7 @@ export default function App() {
       ],
     };
     dirtyNoteIdsRef.current.add(newNote.id);
+    dirtyFolderNoteIdsRef.current.add(newNote.id);
     folderDirtyRef.current = true;
     notesRef.current = [newNote, ...notesRef.current];
     setNotes((prev) => [newNote, ...prev]);
@@ -824,6 +980,50 @@ export default function App() {
       const next = remaining.find((n) => n.subjectId === activeSubjectId);
       setActiveNoteId(next?.id || null);
     }
+  };
+
+  const handleTogglePinNote = (noteId) => {
+    const nextNotes = notesRef.current.map((n) =>
+      n.id === noteId ? { ...n, pinned: !n.pinned } : n
+    );
+    dirtyNoteIdsRef.current.add(noteId);
+    dirtyFolderNoteIdsRef.current.add(noteId);
+    folderDirtyRef.current = true;
+    notesRef.current = nextNotes;
+    setNotes(nextNotes);
+  };
+
+  const handleDuplicateNote = (noteId) => {
+    const src = notesRef.current.find((n) => n.id === noteId);
+    if (!src) return;
+    flushAllTextBlocks();
+    const clonedBlocks = (src.blocks || []).map((b) => {
+      syncSeqRef.current += 1;
+      const base = { ...b, id: makeId(b.type || 'blk') };
+      if (b.type === 'text') base.syncToken = syncSeqRef.current;
+      if (b.type === 'table') base.rows = (b.rows || []).map((r) => [...r]);
+      if (b.type === 'checklist') {
+        base.items = (b.items || []).map((it) => ({ ...it, id: makeId('chk') }));
+      }
+      return base;
+    });
+    const dup = {
+      ...src,
+      id: makeId('note'),
+      title: `${src.title || 'Untitled Note'} (Copy)`,
+      pinned: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      blocks: clonedBlocks,
+    };
+    dirtyNoteIdsRef.current.add(dup.id);
+    dirtyFolderNoteIdsRef.current.add(dup.id);
+    folderDirtyRef.current = true;
+    notesRef.current = [dup, ...notesRef.current];
+    setNotes(notesRef.current);
+    setActiveSubjectId(dup.subjectId);
+    setActiveNoteId(dup.id);
+    showToast(`Duplicated "${src.title || 'Note'}"`);
   };
 
   // Block operations (memoized for React.memo block isolation)
@@ -849,7 +1049,12 @@ export default function App() {
 
   const handleDeleteBlock = useCallback(
     (blockId) => {
+      let deletedMedia = false;
       updateActiveNote((note) => {
+        const target = (note.blocks || []).find((b) => b.id === blockId);
+        deletedMedia = Boolean(
+          target && (target.type === 'image' || (target.type === 'diagram' && target.backgroundImage))
+        );
         const filtered = (note.blocks || []).filter((b) => b.id !== blockId);
         if (filtered.length === 0) {
           syncSeqRef.current += 1;
@@ -863,8 +1068,16 @@ export default function App() {
         }
         return { ...note, blocks: filtered };
       });
+      if (deletedMedia) {
+        const cur = notesRef.current.find((n) => n.id === activeNoteId) || null;
+        releaseInactiveMediaUrls(cur);
+        if (mediaGcTimerRef.current) clearTimeout(mediaGcTimerRef.current);
+        mediaGcTimerRef.current = setTimeout(() => {
+          void garbageCollectMediaIds(collectAllMediaIds(notesRef.current));
+        }, 1200);
+      }
     },
-    [updateActiveNote]
+    [updateActiveNote, activeNoteId]
   );
 
   const handleMoveBlock = useCallback(
@@ -1047,15 +1260,15 @@ export default function App() {
   );
 
   const handleInsertTableAfter = useCallback(
-    (blockId) => {
+    (blockId, tableConfig = null) => {
       updateActiveNote((note) => {
         const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
         const tbl = {
           id: makeId('tbl'),
           type: 'table',
-          title: 'Advantages vs Disadvantages',
-          headers: ['Advantages', 'Disadvantages'],
-          rows: [
+          title: tableConfig?.title || 'Advantages vs Disadvantages',
+          headers: tableConfig?.headers || ['Advantages', 'Disadvantages'],
+          rows: tableConfig?.rows || [
             ['', ''],
             ['', ''],
           ],
@@ -1068,7 +1281,127 @@ export default function App() {
     [updateActiveNote]
   );
 
-  const handleAppendBlock = (type) => {
+  const handleInsertChecklistAfter = useCallback(
+    (blockId) => {
+      updateActiveNote((note) => {
+        const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
+        const chk = {
+          id: makeId('chkblk'),
+          type: 'checklist',
+          title: 'Study Checklist',
+          items: [
+            { id: makeId('chk'), text: '', done: false },
+            { id: makeId('chk'), text: '', done: false },
+          ],
+        };
+        const next = [...(note.blocks || [])];
+        next.splice(idx + 1, 0, chk);
+        return { ...note, blocks: next };
+      });
+    },
+    [updateActiveNote]
+  );
+
+  const handleInsertCodeAfter = useCallback(
+    (blockId) => {
+      updateActiveNote((note) => {
+        const idx = (note.blocks || []).findIndex((b) => b.id === blockId);
+        const codeBlk = {
+          id: makeId('code'),
+          type: 'code',
+          language: 'JavaScript',
+          title: '',
+          content: '',
+        };
+        const next = [...(note.blocks || [])];
+        next.splice(idx + 1, 0, codeBlk);
+        return { ...note, blocks: next };
+      });
+    },
+    [updateActiveNote]
+  );
+
+  const handleInsertClipboardContent = useCallback(
+    (blockId, splitData, segments) => {
+      if (!Array.isArray(segments) || segments.length === 0) return;
+      updateActiveNote((note) => {
+        const cur = note.blocks || [];
+        const idx = cur.findIndex((b) => b.id === blockId);
+        if (idx === -1) return note;
+
+        const insertedBlocks = segments
+          .map((seg) => {
+            if (seg.kind === 'table' && seg.table) {
+              return { ...seg.table, id: makeId('tbl') };
+            }
+            if (seg.kind === 'text' && seg.text) {
+              syncSeqRef.current += 1;
+              return {
+                id: makeId('blk'),
+                type: 'text',
+                content: seg.text,
+                html: plainTextToSafeHtml(seg.text),
+                syncToken: syncSeqRef.current,
+              };
+            }
+            return null;
+          })
+          .filter(Boolean);
+
+        if (insertedBlocks.length === 0) return note;
+
+        const nextBlocks = [...cur];
+        const target = nextBlocks[idx];
+        const pos = splitData?.position || 'after';
+
+        if (pos === 'split' && splitData) {
+          syncSeqRef.current += 1;
+          const t1 = syncSeqRef.current;
+          syncSeqRef.current += 1;
+          const t2 = syncSeqRef.current;
+          nextBlocks.splice(
+            idx,
+            1,
+            {
+              ...target,
+              content: splitData.beforeText,
+              html: splitData.beforeHtml,
+              syncToken: t1,
+            },
+            ...insertedBlocks,
+            {
+              id: makeId('blk'),
+              type: 'text',
+              fontId: target.fontId || null,
+              fontSize: target.fontSize || null,
+              content: splitData.afterText,
+              html: splitData.afterHtml,
+              syncToken: t2,
+            }
+          );
+        } else if (pos === 'before') {
+          nextBlocks.splice(idx, 0, ...insertedBlocks);
+        } else if (pos === 'empty') {
+          const tail =
+            idx === nextBlocks.length - 1
+              ? [{ id: makeId('blk'), type: 'text', content: '', html: '' }]
+              : [];
+          nextBlocks.splice(idx, 1, ...insertedBlocks, ...tail);
+        } else {
+          const tail =
+            idx === nextBlocks.length - 1
+              ? [{ id: makeId('blk'), type: 'text', content: '', html: '' }]
+              : [];
+          nextBlocks.splice(idx + 1, 0, ...insertedBlocks, ...tail);
+        }
+        return { ...note, blocks: nextBlocks };
+      });
+      showToast('Pasted table into your notebook!');
+    },
+    [updateActiveNote]
+  );
+
+  const handleAppendBlock = (type, tableConfig = null) => {
     if (!activeNote) return;
     updateActiveNote((note) => {
       let block;
@@ -1095,19 +1428,37 @@ export default function App() {
           id: makeId('sticky'),
           type: 'sticky',
           color: 'yellow',
-          label: 'Important Note',
+          label: 'Key Point',
           content: '',
         };
       } else if (type === 'table') {
         block = {
           id: makeId('tbl'),
           type: 'table',
-          title: 'Advantages vs Disadvantages',
-          headers: ['Advantages', 'Disadvantages'],
-          rows: [
+          title: tableConfig?.title || 'Advantages vs Disadvantages',
+          headers: tableConfig?.headers || ['Advantages', 'Disadvantages'],
+          rows: tableConfig?.rows || [
             ['', ''],
             ['', ''],
           ],
+        };
+      } else if (type === 'checklist') {
+        block = {
+          id: makeId('chkblk'),
+          type: 'checklist',
+          title: 'Study Checklist',
+          items: [
+            { id: makeId('chk'), text: '', done: false },
+            { id: makeId('chk'), text: '', done: false },
+          ],
+        };
+      } else if (type === 'code') {
+        block = {
+          id: makeId('code'),
+          type: 'code',
+          language: 'JavaScript',
+          title: '',
+          content: '',
         };
       } else {
         block = {
@@ -1398,7 +1749,9 @@ export default function App() {
 
     document.head.appendChild(styleEl);
 
+    let printFallbackTimer = null;
     const cleanup = () => {
+      if (printFallbackTimer) clearTimeout(printFallbackTimer);
       document.body.classList.remove('print-single-page', 'print-book-spread');
       document.getElementById('zywrite-print-page-style')?.remove();
       setBookSpreads(null);
@@ -1447,6 +1800,7 @@ export default function App() {
     }
 
     window.addEventListener('afterprint', cleanup);
+    printFallbackTimer = setTimeout(cleanup, 60000);
     try {
       window.print();
     } catch (err) {
@@ -1480,6 +1834,12 @@ export default function App() {
     if (mod && activeView === 'editor' && modalsClosed && !inModal && !inSidebar) {
       const code = e.code;
       const keyLower = e.key.toLowerCase();
+      if (code === 'KeyF' || keyLower === 'f') {
+        e.preventDefault();
+        setFindOpen(true);
+        setTimeout(() => findInputRef.current?.focus(), 20);
+        return;
+      }
       if (code === 'KeyS' || keyLower === 's') {
         e.preventDefault();
         void flushAllSaves({ forceFolder: true }).then((syncRes) => {
@@ -1607,8 +1967,11 @@ export default function App() {
           handleSelectSubject(id);
           setActiveView('editor');
         }}
-        onSelectNote={(id) => {
+        onSelectNote={(id, subjId) => {
           flushAllTextBlocks();
+          if (subjId && subjId !== activeSubjectId) {
+            setActiveSubjectId(subjId);
+          }
           setActiveNoteId(id);
           setActiveView('editor');
           if (typeof window !== 'undefined' && window.innerWidth <= 900) {
@@ -1625,6 +1988,8 @@ export default function App() {
           setActiveView('editor');
           setSidebarOpen(false);
         }}
+        onDuplicateNote={handleDuplicateNote}
+        onTogglePinNote={handleTogglePinNote}
         onDeleteNote={handleDeleteNote}
         onOpenStorageModal={() => {
           setStorageModalOpen(true);
@@ -1720,26 +2085,30 @@ export default function App() {
           </div>
         )}
         {activeView === 'about' ? (
-          <AboutPage
-            onBack={() => setActiveView('editor')}
-            onOpenSidebar={() => setSidebarOpen(true)}
-          />
+          <Suspense fallback={<div className="loading-screen"><div className="loading-card">Loading page...</div></div>}>
+            <AboutPage
+              onBack={() => setActiveView('editor')}
+              onOpenSidebar={() => setSidebarOpen(true)}
+            />
+          </Suspense>
         ) : activeView === 'install' ? (
-          <InstallGuidePage
-            onBack={() => setActiveView('editor')}
-            onOpenSidebar={() => setSidebarOpen(true)}
-            installPromptEvent={installPromptEvent}
-            onInstallPwa={() => {
-              void handleInstallPwa();
-            }}
-            onOpenStorageModal={() => setStorageModalOpen(true)}
-            updateInfo={updateInfo}
-            checkingUpdates={checkingUpdates}
-            updateCheckStatus={updateCheckStatus}
-            onCheckForUpdates={() => {
-              void handleCheckForUpdates(true);
-            }}
-          />
+          <Suspense fallback={<div className="loading-screen"><div className="loading-card">Loading guide...</div></div>}>
+            <InstallGuidePage
+              onBack={() => setActiveView('editor')}
+              onOpenSidebar={() => setSidebarOpen(true)}
+              installPromptEvent={installPromptEvent}
+              onInstallPwa={() => {
+                void handleInstallPwa();
+              }}
+              onOpenStorageModal={() => setStorageModalOpen(true)}
+              updateInfo={updateInfo}
+              checkingUpdates={checkingUpdates}
+              updateCheckStatus={updateCheckStatus}
+              onCheckForUpdates={() => {
+                void handleCheckForUpdates(true);
+              }}
+            />
+          </Suspense>
         ) : (
           <>
             <Toolbar
@@ -1754,10 +2123,25 @@ export default function App() {
               onAddTextBlock={() => handleAppendBlock('text')}
               onAddDiagramBlock={() => handleAppendBlock('diagram')}
               onAddImageBlock={() => handleAppendBlock('image')}
-              onAddTableBlock={() => handleAppendBlock('table')}
+              onAddTableBlock={(cfg) => handleAppendBlock('table', cfg)}
+              onAddChecklistBlock={() => handleAppendBlock('checklist')}
+              onAddCodeBlock={() => handleAppendBlock('code')}
               onAddStickyBlock={() => handleAppendBlock('sticky')}
               onPrintPdf={(mode) => {
                 void handlePrintPdf(mode);
+              }}
+              onExportMarkdown={() =>
+                downloadSingleNoteMarkdown(activeNote, activeSubject?.name)
+              }
+              quizMode={quizMode}
+              onToggleQuizMode={() => setQuizMode((q) => !q)}
+              findOpen={findOpen}
+              onToggleFind={() => {
+                setFindOpen((o) => {
+                  const next = !o;
+                  if (next) setTimeout(() => findInputRef.current?.focus(), 20);
+                  return next;
+                });
               }}
               onOpenStorageModal={() => setStorageModalOpen(true)}
               onOpenShortcuts={() => setShortcutsModalOpen(true)}
@@ -1777,6 +2161,66 @@ export default function App() {
             />
 
             <main className="workspace-scroll has-format-dock">
+              {findOpen && activeNote && (
+                <div className="in-note-find-bar no-print">
+                  <Search size={14} className="accent-icon" />
+                  <input
+                    ref={findInputRef}
+                    type="text"
+                    className="find-bar-input"
+                    placeholder="Find in this note..."
+                    value={findQuery}
+                    onChange={(e) => {
+                      setFindQuery(e.target.value);
+                      setFindMatchIdx(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        scrollToFindMatch(e.shiftKey ? findMatchIdx - 1 : findMatchIdx + 1);
+                      } else if (e.key === 'Escape') {
+                        setFindOpen(false);
+                      }
+                    }}
+                  />
+                  <span className="find-count-pill">
+                    {findQuery.trim()
+                      ? findMatches.length > 0
+                        ? `${(findMatchIdx % findMatches.length) + 1}/${findMatches.length}`
+                        : '0/0'
+                      : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="blk-icon-btn"
+                    disabled={findMatches.length === 0}
+                    onClick={() => scrollToFindMatch(findMatchIdx - 1)}
+                    title="Previous match"
+                  >
+                    <ChevronUp size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="blk-icon-btn"
+                    disabled={findMatches.length === 0}
+                    onClick={() => scrollToFindMatch(findMatchIdx + 1)}
+                    title="Next match"
+                  >
+                    <ChevronDown size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="blk-icon-btn"
+                    onClick={() => {
+                      setFindOpen(false);
+                      setFindQuery('');
+                    }}
+                    title="Close find bar"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
               {activeNote && (
                 <FormatDock
                   activeBlock={effectiveTextBlock}
@@ -1850,27 +2294,39 @@ export default function App() {
               }}
             >
               <PaperSvgBackdrop paperId={noteStyle.paperId} />
-              {/* Subject & Date Header on Paper */}
+              {/* Subject, Tags, Pin & Date Header on Paper */}
               <div className="sheet-meta-bar">
-                <div className="sheet-subject-pill" style={{ borderColor: activeSubject?.color }}>
-                  <span>{activeSubject?.icon}</span>
-                  <span>{activeSubject?.name}</span>
-                  <select
-                    className="move-subject-select no-print"
-                    title="Move note to another subject"
-                    value={activeNote.subjectId}
-                    onChange={(e) => {
-                      const nextSubj = e.target.value;
-                      updateActiveNote({ subjectId: nextSubj });
-                      setActiveSubjectId(nextSubj);
-                    }}
+                <div className="sheet-meta-left">
+                  <div className="sheet-subject-pill" style={{ borderColor: activeSubject?.color }}>
+                    <span>{activeSubject?.icon}</span>
+                    <span>{activeSubject?.name}</span>
+                    <select
+                      className="move-subject-select no-print"
+                      title="Move note to another subject"
+                      value={activeNote.subjectId}
+                      onChange={(e) => {
+                        const nextSubj = e.target.value;
+                        updateActiveNote({ subjectId: nextSubj });
+                        setActiveSubjectId(nextSubj);
+                      }}
+                    >
+                      {subjects.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          Move to: {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`note-pin-pill no-print ${activeNote.pinned ? 'active' : ''}`}
+                    title={activeNote.pinned ? 'Pinned to top' : 'Pin note'}
+                    onClick={() => handleTogglePinNote(activeNote.id)}
                   >
-                    {subjects.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        Move to: {s.name}
-                      </option>
-                    ))}
-                  </select>
+                    <Pin size={12} />
+                    <span>{activeNote.pinned ? 'Pinned' : 'Pin'}</span>
+                  </button>
                 </div>
 
                 <div
@@ -1879,6 +2335,49 @@ export default function App() {
                 >
                   Date: {new Date(activeNote.updatedAt || Date.now()).toLocaleDateString()}
                 </div>
+              </div>
+
+              <div className="sheet-tags-row no-print">
+                <Tag size={12} className="tag-row-icon" />
+                {(activeNote.tags || []).map((tag) => (
+                  <span key={tag} className="note-tag-chip">
+                    #{tag}
+                    <button
+                      type="button"
+                      className="tag-chip-x"
+                      aria-label={`Remove tag ${tag}`}
+                      onClick={() =>
+                        updateActiveNote({
+                          tags: (activeNote.tags || []).filter((t) => t !== tag),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {(activeNote.tags || []).length < 8 && (
+                  <input
+                    type="text"
+                    className="note-tag-input"
+                    placeholder="+ Add tag (e.g. Exam, Formula)..."
+                    maxLength={28}
+                    value={tagDraft}
+                    onChange={(e) => setTagDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const clean = tagDraft.trim().replace(/^#+/, '');
+                        if (!clean) return;
+                        const existing = activeNote.tags || [];
+                        if (!existing.includes(clean)) {
+                          updateActiveNote({ tags: [...existing, clean] });
+                        }
+                        setTagDraft('');
+                      }
+                    }}
+                  />
+                )}
               </div>
 
               {/* Handwritten Note Title */}
@@ -1901,7 +2400,6 @@ export default function App() {
                 {(activeNote.blocks || []).map((block, index, arr) => {
                   const isFirst = index === 0;
                   const isLast = index === arr.length - 1;
-                  const textCount = arr.filter((b) => b.type === 'text').length;
 
                   if (block.type === 'diagram') {
                     return (
@@ -1966,6 +2464,43 @@ export default function App() {
                         inkHex={inkMeta.hex}
                         fontSize={noteStyle.fontSize}
                         humanize={noteStyle.humanize}
+                        quizMode={quizMode}
+                        onFocusBlock={handleFocusBlock}
+                        onChange={handleUpdateBlock}
+                        onDelete={handleDeleteBlock}
+                        onMoveUp={handleMoveBlock}
+                        onMoveDown={handleMoveBlock}
+                        isFirst={isFirst}
+                        isLast={isLast}
+                      />
+                    );
+                  }
+
+                  if (block.type === 'checklist') {
+                    return (
+                      <ChecklistBlock
+                        key={block.id}
+                        block={block}
+                        fontFamily={fontMeta.family}
+                        inkHex={inkMeta.hex}
+                        fontSize={noteStyle.fontSize}
+                        humanize={noteStyle.humanize}
+                        onFocusBlock={handleFocusBlock}
+                        onChange={handleUpdateBlock}
+                        onDelete={handleDeleteBlock}
+                        onMoveUp={handleMoveBlock}
+                        onMoveDown={handleMoveBlock}
+                        isFirst={isFirst}
+                        isLast={isLast}
+                      />
+                    );
+                  }
+
+                  if (block.type === 'code') {
+                    return (
+                      <CodeBlock
+                        key={block.id}
+                        block={block}
                         onFocusBlock={handleFocusBlock}
                         onChange={handleUpdateBlock}
                         onDelete={handleDeleteBlock}
@@ -1986,6 +2521,7 @@ export default function App() {
                       fontSize={noteStyle.fontSize}
                       paperId={noteStyle.paperId}
                       humanize={noteStyle.humanize}
+                      quizMode={quizMode}
                       isFocused={effectiveTextBlock?.id === block.id}
                       onFocusBlock={handleFocusBlock}
                       registerActions={registerBlockActions}
@@ -1994,6 +2530,9 @@ export default function App() {
                       onInsertImageAtCursor={handleInsertImageAtCursor}
                       onInsertStickyAfter={handleInsertStickyAfter}
                       onInsertTableAfter={handleInsertTableAfter}
+                      onInsertChecklistAfter={handleInsertChecklistAfter}
+                      onInsertCodeAfter={handleInsertCodeAfter}
+                      onInsertClipboardContent={handleInsertClipboardContent}
                       onDelete={handleDeleteBlock}
                       onMoveUp={handleMoveBlock}
                       onMoveDown={handleMoveBlock}
@@ -2042,11 +2581,34 @@ export default function App() {
                 <button
                   type="button"
                   className="bottom-add-btn"
+                  onClick={() => handleAppendBlock('checklist')}
+                >
+                  <CheckSquare size={15} />
+                  <span>Add Checklist</span>
+                </button>
+                <button
+                  type="button"
+                  className="bottom-add-btn"
+                  onClick={() => handleAppendBlock('code')}
+                >
+                  <Code2 size={15} />
+                  <span>Add Code Box</span>
+                </button>
+                <button
+                  type="button"
+                  className="bottom-add-btn"
                   onClick={() => handleAppendBlock('sticky')}
                 >
                   <StickyNote size={15} />
                   <span>Add Sticky Note</span>
                 </button>
+              </div>
+              <div className="sheet-footer-stats no-print">
+                <span>{activeNoteStats.words} words</span>
+                <span>·</span>
+                <span>~{activeNoteStats.readMins} min read</span>
+                <span>·</span>
+                <span>{activeNoteStats.blocks} blocks</span>
               </div>
             </article>
           )}

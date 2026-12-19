@@ -64,10 +64,12 @@ export function getShortcutGroupsForOs(osId) {
       title: 'Text Formatting (While Writing)',
       items: [
         { keys: [mod, 'B'], action: 'Bold selected text' },
+        { keys: [mod, 'I'], action: 'Italic selected text' },
         { keys: [mod, 'U'], action: 'Underline selected text' },
         { keys: [mod, shift, 'U'], action: 'Red wavy "Important" underline' },
         { keys: [mod, shift, 'H'], action: 'Highlight selected text (Yellow)' },
-        { keys: [mod, 'V'], action: 'Paste text or image at cursor / clicked spot' },
+        { keys: [mod, 'V'], action: 'Paste text, tables, or images at cursor' },
+        { keys: ['/'], action: 'Open quick-insert block slash menu' },
         { keys: [mod, 'Z'], action: 'Undo last note edit (text, format, image, block)' },
         {
           keys: isMac ? [mod, shift, 'Z'] : [mod, 'Y'],
@@ -88,6 +90,7 @@ export function getShortcutGroupsForOs(osId) {
       title: 'Workspace & Navigation',
       items: [
         { keys: [alt, 'S'], action: 'Open / Hide Subjects & Notes sidebar' },
+        { keys: [mod, 'F'], action: 'Find words inside current note' },
         { keys: [mod, 'S'], action: 'Save offline & sync PC folder immediately' },
         { keys: [mod, 'P'], action: 'Print or Export as PDF' },
         { keys: [mod, '/'], action: 'Open Keyboard Shortcuts window' },

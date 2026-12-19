@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { detectClientOs, OS_SHORTCUT_TABS } from './ShortcutsModal';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const REPO_URL = 'https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git';
 const RELEASES_LATEST_URL =
   'https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/latest';

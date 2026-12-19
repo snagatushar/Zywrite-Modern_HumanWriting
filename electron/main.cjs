@@ -16,7 +16,14 @@ const { pathToFileURL } = require('url');
 const IS_DEV = Boolean(process.env.VITE_DEV_SERVER_URL);
 const APP_ORIGIN = 'app://bundle';
 const MAX_BACKUP_READ_BYTES = 25 * 1024 * 1024;
+const MAX_SINGLE_WRITE_BYTES = 15 * 1024 * 1024;
+const MAX_BATCH_WRITE_BYTES = 40 * 1024 * 1024;
 const MAX_WRITE_FILES = 5000;
+const RESERVED_WIN_NAMES = new Set([
+  'CON', 'PRN', 'AUX', 'NUL',
+  'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+  'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+]);
 const REPO_RELEASES_API =
   'https://api.github.com/repos/snagatushar/Zywrite-Modern_HumanWriting/releases/latest';
 const ALLOWED_RELEASE_URL_PREFIX =
@@ -25,6 +32,11 @@ const FALLBACK_RELEASES_URL =
   'https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/latest';
 
 let authorizedFolderPath = null;
+let mainWindow = null;
+
+// Keep Electron/V8 memory footprint compact on desktop devices
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=384 --optimize-for-size');
+app.commandLine.appendSwitch('renderer-process-limit', '2');
 
 // Register secure standard scheme before app ready so IndexedDB, ES modules & CSP 'self' work identically to HTTPS
 protocol.registerSchemesAsPrivileged([
@@ -47,11 +59,18 @@ const ALLOWED_EXTERNAL_HOSTS = new Set([
   'www.linkedin.com',
 ]);
 
+function pathForCompare(p) {
+  const resolved = path.resolve(p);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
 function isAllowedExternalUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     return (
       parsed.protocol === 'https:' &&
+      !parsed.username &&
+      !parsed.password &&
       ALLOWED_EXTERNAL_HOSTS.has(parsed.hostname.toLowerCase())
     );
   } catch {
@@ -59,12 +78,26 @@ function isAllowedExternalUrl(rawUrl) {
   }
 }
 
+function getAllowedAppOrigin() {
+  if (IS_DEV && process.env.VITE_DEV_SERVER_URL) {
+    try {
+      return new URL(process.env.VITE_DEV_SERVER_URL).origin;
+    } catch {
+      return '';
+    }
+  }
+  return APP_ORIGIN;
+}
+
 function isTrustedSender(event) {
   const frameUrl = event?.senderFrame?.url || '';
-  if (IS_DEV && process.env.VITE_DEV_SERVER_URL) {
-    return frameUrl.startsWith(process.env.VITE_DEV_SERVER_URL);
+  const allowedOrigin = getAllowedAppOrigin();
+  if (!frameUrl || !allowedOrigin) return false;
+  try {
+    return new URL(frameUrl).origin === allowedOrigin;
+  } catch {
+    return false;
   }
-  return frameUrl.startsWith(`${APP_ORIGIN}/`);
 }
 
 function getFolderConfigFilePath() {
@@ -75,10 +108,13 @@ function loadSavedFolderPathFromDisk() {
   try {
     const cfgPath = getFolderConfigFilePath();
     if (!fs.existsSync(cfgPath)) return null;
+    if (fs.lstatSync(cfgPath).isSymbolicLink()) return null;
     const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     if (typeof raw?.folderPath === 'string' && fs.existsSync(raw.folderPath)) {
-      const stat = fs.statSync(raw.folderPath);
-      if (stat.isDirectory()) return path.resolve(raw.folderPath);
+      const lstat = fs.lstatSync(raw.folderPath);
+      if (!lstat.isSymbolicLink() && lstat.isDirectory()) {
+        return path.resolve(raw.folderPath);
+      }
     }
   } catch {
     // ignore corrupt config
@@ -89,6 +125,9 @@ function loadSavedFolderPathFromDisk() {
 function persistFolderPathToDisk(folderPath) {
   try {
     const cfgPath = getFolderConfigFilePath();
+    if (fs.existsSync(cfgPath) && fs.lstatSync(cfgPath).isSymbolicLink()) {
+      return;
+    }
     if (folderPath) {
       fs.writeFileSync(cfgPath, JSON.stringify({ folderPath }), 'utf8');
     } else if (fs.existsSync(cfgPath)) {
@@ -101,9 +140,15 @@ function persistFolderPathToDisk(folderPath) {
 
 function sanitizeSegment(name) {
   if (typeof name !== 'string') return '';
-  const base = path.basename(name).trim();
+  let noCtrl = '';
+  for (let i = 0; i < name.length; i += 1) {
+    if (name.charCodeAt(i) >= 32) noCtrl += name[i];
+  }
+  const base = path.basename(noCtrl).trim();
   if (!base || base === '.' || base === '..') return '';
-  if (base.includes('/') || base.includes('\\')) return '';
+  if (base.includes('/') || base.includes('\\') || base.includes('\0')) return '';
+  const stem = base.split('.')[0].toUpperCase();
+  if (RESERVED_WIN_NAMES.has(stem)) return `_${base}`;
   return base;
 }
 
@@ -112,6 +157,7 @@ function resolveInsideAuthorized(subdir, fileName) {
     throw new Error('No local PC folder is currently linked.');
   }
   const root = path.resolve(authorizedFolderPath);
+  const cmpRoot = pathForCompare(root);
   const safeFile = sanitizeSegment(fileName);
   if (!safeFile) {
     throw new Error('Invalid file name.');
@@ -123,20 +169,20 @@ function resolveInsideAuthorized(subdir, fileName) {
       throw new Error('Invalid folder name.');
     }
     targetDir = path.resolve(root, safeSubdir);
-    if (!targetDir.startsWith(`${root}${path.sep}`)) {
+    if (!pathForCompare(targetDir).startsWith(`${cmpRoot}${path.sep}`)) {
       throw new Error('Invalid folder path.');
     }
   }
   const targetFile = path.resolve(targetDir, safeFile);
-  if (!targetFile.startsWith(`${root}${path.sep}`)) {
+  if (!pathForCompare(targetFile).startsWith(`${cmpRoot}${path.sep}`)) {
     throw new Error('Invalid file path.');
   }
   return { root, targetDir, targetFile };
 }
 
 function assertRealPathInsideRoot(rootPath, candidatePath) {
-  const realRoot = fs.realpathSync(rootPath);
-  const realTarget = fs.realpathSync(candidatePath);
+  const realRoot = pathForCompare(fs.realpathSync(rootPath));
+  const realTarget = pathForCompare(fs.realpathSync(candidatePath));
   if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}${path.sep}`)) {
     throw new Error('Symlink path outside authorized folder is blocked.');
   }
@@ -208,24 +254,33 @@ function registerFolderIpcHandlers() {
     return null;
   });
 
-  ipcMain.handle('zywrite:writeFolderFiles', (event, payload) => {
+  ipcMain.handle('zywrite:writeFolderFiles', async (event, payload) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized sender');
     if (!authorizedFolderPath) {
       throw new Error('No local PC folder linked.');
     }
     const files = Array.isArray(payload?.files) ? payload.files.slice(0, MAX_WRITE_FILES) : [];
+    let totalBytes = 0;
     for (const entry of files) {
       if (!entry || typeof entry.content !== 'string') continue;
+      const byteLen = Buffer.byteLength(entry.content, 'utf8');
+      if (byteLen > MAX_SINGLE_WRITE_BYTES) {
+        throw new Error('Single file exceeds 15 MB desktop write limit.');
+      }
+      totalBytes += byteLen;
+      if (totalBytes > MAX_BATCH_WRITE_BYTES) {
+        throw new Error('Sync batch exceeds 40 MB safety limit.');
+      }
       const { root, targetDir, targetFile } = resolveInsideAuthorized(
         entry.subdir || null,
         entry.fileName
       );
-      fs.mkdirSync(targetDir, { recursive: true });
+      await fs.promises.mkdir(targetDir, { recursive: true });
       assertRealPathInsideRoot(root, targetDir);
       if (fs.existsSync(targetFile) && fs.lstatSync(targetFile).isSymbolicLink()) {
         throw new Error('Refusing to overwrite symbolic link.');
       }
-      fs.writeFileSync(targetFile, entry.content, 'utf8');
+      await fs.promises.writeFile(targetFile, entry.content, 'utf8');
     }
     return true;
   });
@@ -259,7 +314,7 @@ function isNewerVersion(latest, current) {
 function registerUpdateIpcHandler() {
   ipcMain.handle('zywrite:checkForUpdates', async (event) => {
     if (!isTrustedSender(event)) throw new Error('Unauthorized sender');
-    const currentVersion = app.getVersion() || '1.0.0';
+    const currentVersion = app.getVersion() || '1.1.0';
     try {
       const response = await net.fetch(REPO_RELEASES_API, {
         headers: {
@@ -373,8 +428,10 @@ function registerPdfIpcHandler() {
         margins: { top: 0.31, bottom: 0.31, left: 0.31, right: 0.31 },
       };
     } else if (mode === 'single') {
-      const widthPx = Number(payload?.widthPx) || 882;
-      const heightPx = Number(payload?.heightPx) || 1164;
+      const rawW = Number(payload?.widthPx);
+      const rawH = Number(payload?.heightPx);
+      const widthPx = Number.isFinite(rawW) && rawW > 0 ? rawW : 882;
+      const heightPx = Number.isFinite(rawH) && rawH > 0 ? rawH : 1164;
       const widthIn = Math.min(24, Math.max(4, widthPx / 96));
       const heightIn = Math.min(200, Math.max(6, heightPx / 96));
       pdfOptions = {
@@ -485,7 +542,15 @@ function createMainWindow() {
       sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
+      backgroundThrottling: true,
     },
+  });
+  mainWindow = win;
+
+  win.on('closed', () => {
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
   });
 
   // Only allow verified https:// links on project-allowed hosts to open in the user's system browser
@@ -497,8 +562,14 @@ function createMainWindow() {
   });
 
   win.webContents.on('will-navigate', (event, targetUrl) => {
-    const allowedPrefix = IS_DEV ? process.env.VITE_DEV_SERVER_URL : `${APP_ORIGIN}/`;
-    if (!targetUrl.startsWith(allowedPrefix)) {
+    const allowedOrigin = getAllowedAppOrigin();
+    let targetOrigin = '';
+    try {
+      targetOrigin = new URL(targetUrl).origin;
+    } catch {
+      targetOrigin = '';
+    }
+    if (!targetOrigin || targetOrigin !== allowedOrigin) {
       event.preventDefault();
       if (isAllowedExternalUrl(targetUrl)) {
         void shell.openExternal(targetUrl).catch(() => {});
@@ -517,7 +588,8 @@ void app
   .whenReady()
   .then(() => {
     const distDir = path.resolve(__dirname, '..', 'dist');
-    const realDistDir = fs.existsSync(distDir) ? fs.realpathSync(distDir) : distDir;
+    const cmpDistDir = pathForCompare(distDir);
+    const realDistDir = fs.existsSync(distDir) ? pathForCompare(fs.realpathSync(distDir)) : cmpDistDir;
 
     protocol.handle('app', (request) => {
       let url;
@@ -529,17 +601,23 @@ void app
       if (url.hostname !== 'bundle') {
         return new Response('Forbidden', { status: 403 });
       }
-      let relPath = decodeURIComponent(url.pathname || '/');
-      if (relPath.includes('\0')) {
+      let relPath;
+      try {
+        relPath = decodeURIComponent(url.pathname || '/');
+      } catch {
+        return new Response('Bad Request', { status: 400 });
+      }
+      if (relPath.includes('\0') || relPath.includes('\\')) {
         return new Response('Bad Request', { status: 400 });
       }
       if (relPath === '/' || relPath === '') relPath = '/index.html';
       const resolved = path.resolve(distDir, `.${relPath}`);
-      if (resolved !== distDir && !resolved.startsWith(`${distDir}${path.sep}`)) {
+      const cmpResolved = pathForCompare(resolved);
+      if (cmpResolved !== cmpDistDir && !cmpResolved.startsWith(`${cmpDistDir}${path.sep}`)) {
         return new Response('Forbidden', { status: 403 });
       }
       if (fs.existsSync(resolved)) {
-        const realResolved = fs.realpathSync(resolved);
+        const realResolved = pathForCompare(fs.realpathSync(resolved));
         if (realResolved !== realDistDir && !realResolved.startsWith(`${realDistDir}${path.sep}`)) {
           return new Response('Forbidden', { status: 403 });
         }
@@ -547,22 +625,31 @@ void app
       return net.fetch(pathToFileURL(resolved).toString());
     });
 
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        'Content-Security-Policy': [
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';",
-        ],
-      },
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      const cleanedHeaders = {};
+      for (const [k, v] of Object.entries(details.responseHeaders || {})) {
+        const lower = k.toLowerCase();
+        if (
+          lower !== 'content-security-policy' &&
+          lower !== 'x-content-type-options' &&
+          lower !== 'referrer-policy'
+        ) {
+          cleanedHeaders[k] = v;
+        }
+      }
+      cleanedHeaders['Content-Security-Policy'] = [
+        "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none';",
+      ];
+      cleanedHeaders['X-Content-Type-Options'] = ['nosniff'];
+      cleanedHeaders['Referrer-Policy'] = ['no-referrer'];
+      callback({ responseHeaders: cleanedHeaders });
     });
-  });
 
-  registerFolderIpcHandlers();
-  registerUpdateIpcHandler();
-  registerPdfIpcHandler();
-  buildAppMenu();
-  createMainWindow();
+    registerFolderIpcHandlers();
+    registerUpdateIpcHandler();
+    registerPdfIpcHandler();
+    buildAppMenu();
+    createMainWindow();
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
@@ -574,6 +661,10 @@ void app
     console.error('Failed to start Zywrite desktop window:', err);
     app.quit();
   });
+
+app.on('before-quit', () => {
+  void session.defaultSession.clearCache().catch(() => {});
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

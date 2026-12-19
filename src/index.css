@@ -975,9 +975,16 @@ textarea {
   .sheet-blocks:not(:has(.wrap-left, .wrap-right)) > .note-image-bare,
   .note-diagram-card,
   .note-table-card,
+  .note-checklist-card,
+  .note-code-card,
   .sticky-note-card {
     content-visibility: auto;
     contain-intrinsic-size: auto 180px;
+  }
+
+  .note-list-item {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 68px;
   }
 }
 
@@ -3449,6 +3456,16 @@ textarea {
 }
 
 @media (max-width: 1119px) {
+  .symbol-popover {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 74px;
+    top: auto;
+    width: auto;
+    z-index: 140;
+  }
+
   .floating-toast {
     bottom: 76px;
     left: 12px;
@@ -3459,6 +3476,19 @@ textarea {
 }
 
 @media (max-width: 768px) {
+  .table-picker-dropdown {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: 72px;
+    width: auto;
+    max-width: calc(100vw - 20px);
+    max-height: 62dvh;
+    overflow-y: auto;
+    z-index: 140;
+  }
+
   .top-toolbar {
     padding: 6px 10px;
     gap: 5px;
@@ -3631,5 +3661,614 @@ textarea {
 
   .about-hero h1 {
     font-size: 24px;
+  }
+
+  .in-note-find-bar {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    width: auto;
+  }
+
+  .code-card-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+}
+
+/* ==================================================
+   New Notebook Blocks, Table Picker, Slash, Quiz & Meta
+   ================================================== */
+
+.table-insert-wrap,
+.symbol-picker-wrap {
+  position: relative;
+}
+
+.table-picker-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 265px;
+  max-height: 410px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+  padding: 8px;
+  z-index: 130;
+}
+
+.tbl-grid-matrix {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  padding: 4px 6px 8px;
+}
+
+.tbl-grid-cell {
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.tbl-grid-cell.active {
+  background: #dbeafe;
+  border-color: #2563eb;
+}
+
+.symbol-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  width: 224px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  z-index: 135;
+}
+
+.symbol-chip-btn {
+  height: 30px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.symbol-chip-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.ink-inline-dot {
+  width: 17px;
+  height: 17px;
+}
+
+/* Slash Command Menu */
+.slash-menu {
+  position: relative;
+  z-index: 40;
+  margin-top: 4px;
+  width: min(320px, 100%);
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.slash-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.slash-menu-item:hover,
+.slash-menu-item.active {
+  background: #eff6ff;
+}
+
+.slash-cmd {
+  font-weight: 700;
+  color: #1d4ed8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.slash-desc {
+  color: #475569;
+  font-size: 12px;
+}
+
+/* Checklist Block */
+.note-checklist-card {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1.5px solid rgba(59, 130, 246, 0.28);
+  border-left: 4px solid #2563eb;
+  border-radius: 10px;
+  padding: 10px 14px;
+  clear: both;
+}
+
+.checklist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.checklist-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 180px;
+}
+
+.checklist-title-input {
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  font-weight: 700;
+  flex: 1;
+  min-width: 100px;
+  outline: none;
+}
+
+.checklist-progress-pill {
+  font-size: 11px;
+  font-weight: 700;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  padding: 2px 8px;
+  border-radius: 99px;
+}
+
+.checklist-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.checklist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.checklist-row.done .checklist-item-input {
+  text-decoration: line-through;
+  opacity: 0.62;
+}
+
+.checklist-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.checklist-item-input {
+  flex: 1;
+  border: none;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.4);
+  background: transparent;
+  padding: 2px 4px;
+  outline: none;
+}
+
+/* Code Snippet Block */
+.note-code-card {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 10px;
+  border: 1px solid #334155;
+  overflow: hidden;
+  clear: both;
+}
+
+.code-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: #1e293b;
+  border-bottom: 1px solid #334155;
+}
+
+.code-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.code-icon {
+  color: #60a5fa;
+  flex-shrink: 0;
+}
+
+.code-lang-select {
+  background: #0f172a;
+  color: #93c5fd;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.code-lang-print {
+  display: none;
+  font-size: 11px;
+  font-weight: 700;
+  color: #93c5fd;
+}
+
+.code-title-input {
+  flex: 1;
+  min-width: 80px;
+  background: transparent;
+  border: none;
+  color: #e2e8f0;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.code-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.code-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #334155;
+  border: 1px solid #475569;
+  color: #f8fafc;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.blk-icon-btn.dark {
+  color: #cbd5e1;
+  border-color: #334155;
+  background: #0f172a;
+}
+
+.code-card-textarea {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #e2e8f0;
+  padding: 12px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+  tab-size: 2;
+}
+
+/* Sticky Presets */
+.sticky-preset-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.sticky-preset-chip {
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.55);
+  color: #1e293b;
+  border-radius: 99px;
+  padding: 1px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sticky-preset-chip.active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+/* Quiz / Revision Blur Mode */
+.quiz-mode-editor [style*='background-color'] {
+  filter: blur(5px);
+  transition: filter 0.15s ease;
+  cursor: pointer;
+}
+
+.quiz-mode-editor [style*='background-color']:hover,
+.quiz-mode-editor [style*='background-color']:focus-within {
+  filter: none;
+}
+
+.quiz-hidden-cell textarea {
+  filter: blur(5px);
+  transition: filter 0.15s ease;
+}
+
+.quiz-hidden-cell:hover textarea {
+  filter: blur(2px);
+}
+
+/* In-Note Find Bar */
+.in-note-find-bar {
+  position: fixed;
+  top: 98px;
+  right: 22px;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 6px 10px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+}
+
+.find-bar-input {
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  width: 170px;
+  outline: none;
+}
+
+.find-count-pill {
+  font-size: 11px;
+  color: #64748b;
+  min-width: 30px;
+  text-align: center;
+}
+
+/* Pin, Tags, Stats & Sidebar Enhancements */
+.sheet-meta-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.note-pin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  border-radius: 99px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.note-pin-pill.active {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #b45309;
+}
+
+.sheet-tags-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  position: relative;
+  z-index: 1;
+}
+
+.tag-row-icon {
+  color: #64748b;
+}
+
+.note-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  border-radius: 99px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tag-chip-x {
+  border: none;
+  background: transparent;
+  color: #1d4ed8;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.note-tag-input {
+  border: none;
+  border-bottom: 1px dashed #cbd5e1;
+  background: transparent;
+  font-size: 12px;
+  color: #334155;
+  padding: 2px 4px;
+  width: 175px;
+  outline: none;
+}
+
+.sheet-footer-stats {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #64748b;
+  position: relative;
+  z-index: 1;
+}
+
+.scope-toggle-btn {
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #cbd5e1;
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.scope-toggle-btn.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.sidebar-tag-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.tag-strip-icon {
+  color: #94a3b8;
+}
+
+.sidebar-tag-pill {
+  border: 1px solid #334155;
+  background: #1e2636;
+  color: #cbd5e1;
+  border-radius: 99px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.sidebar-tag-pill.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.note-item-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item-del-btn.pin-active {
+  color: #f59e0b;
+}
+
+@media print {
+  .note-code-card {
+    background: #f8fafc !important;
+    color: #0f172a !important;
+    border: 1px solid #94a3b8 !important;
+    break-inside: avoid;
+  }
+
+  .code-card-head {
+    background: #e2e8f0 !important;
+    color: #0f172a !important;
+  }
+
+  .code-lang-print {
+    display: inline !important;
+    color: #1e3a8a !important;
+  }
+
+  .code-title-input,
+  .code-card-textarea {
+    color: #0f172a !important;
+  }
+
+  .note-checklist-card {
+    break-inside: avoid;
+  }
+
+  .book-checklist-box {
+    border-left: 3px solid #2563eb;
+    padding: 4px 8px;
+    font-size: 15px;
+  }
+
+  .book-check-row {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+  }
+
+  .book-code-box {
+    border: 1px solid #94a3b8;
+    background: #f8fafc;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .book-code-head {
+    background: #e2e8f0;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .book-code-pre {
+    margin: 0;
+    padding: 6px 8px;
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-word;
   }
 }

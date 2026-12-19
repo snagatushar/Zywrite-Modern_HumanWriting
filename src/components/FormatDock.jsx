@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import {
   Bold,
+  Italic,
+  Strikethrough,
   Underline,
   Eraser,
   PenTool,
@@ -9,21 +11,32 @@ import {
   StickyNote,
   Sparkles,
   Trash2,
+  List,
+  ListOrdered,
+  CheckSquare,
+  Code2,
+  Sigma,
 } from 'lucide-react';
-import { HANDWRITING_FONTS, HIGHLIGHT_COLORS } from '../constants/styles';
+import {
+  HANDWRITING_FONTS,
+  HIGHLIGHT_COLORS,
+  INK_COLORS,
+  MATH_SYMBOLS,
+} from '../constants/styles';
 
 const EXTRA_HIGHLIGHTS = [
   ...HIGHLIGHT_COLORS,
   { id: 'orange', name: 'Peach', rgba: 'rgba(253, 186, 116, 0.6)', border: '#f97316' },
 ];
 
-export default function FormatDock({
+const FormatDock = memo(function FormatDock({
   activeBlock,
   noteFontSize,
   actions,
 }) {
   const activeBlockBaseSize = activeBlock?.fontSize || noteFontSize || 22;
   const [sizeDraft, setSizeDraft] = useState(String(activeBlockBaseSize));
+  const [showSymbols, setShowSymbols] = useState(false);
 
   useEffect(() => {
     setSizeDraft(String(activeBlockBaseSize));
@@ -56,12 +69,31 @@ export default function FormatDock({
             type="button"
             className="dock-btn"
             disabled={disabled}
+            title="Italic selected text (Ctrl+I)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => actions?.toggleItalic?.()}
+          >
+            <Italic size={14} />
+          </button>
+          <button
+            type="button"
+            className="dock-btn"
+            disabled={disabled}
             title="Underline selected text (Ctrl+U)"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => actions?.toggleUnderline?.()}
           >
             <Underline size={14} />
-            <span>Line</span>
+          </button>
+          <button
+            type="button"
+            className="dock-btn"
+            disabled={disabled}
+            title="Strikethrough selected text"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => actions?.toggleStrike?.()}
+          >
+            <Strikethrough size={14} />
           </button>
           <button
             type="button"
@@ -73,11 +105,31 @@ export default function FormatDock({
           >
             <span className="wavy-u-glyph">U~</span>
           </button>
+          <button
+            type="button"
+            className="dock-btn"
+            disabled={disabled}
+            title="Arrow bullet list (→)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => actions?.insertBulletList?.()}
+          >
+            <List size={14} />
+          </button>
+          <button
+            type="button"
+            className="dock-btn"
+            disabled={disabled}
+            title="Numbered list (1. 2. 3.)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => actions?.insertNumberedList?.()}
+          >
+            <ListOrdered size={14} />
+          </button>
         </div>
       </div>
 
       <div className="dock-section">
-        <div className="dock-label">Highlight</div>
+        <div className="dock-label">Highlight &amp; Ink</div>
         <div className="dock-highlight-row">
           {EXTRA_HIGHLIGHTS.map((h) => (
             <button
@@ -102,10 +154,24 @@ export default function FormatDock({
             <Eraser size={13} />
           </button>
         </div>
+        <div className="dock-highlight-row" style={{ marginTop: 4 }}>
+          {INK_COLORS.slice(0, 6).map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className="hl-swatch ink-inline-dot"
+              disabled={disabled}
+              style={{ backgroundColor: c.hex, borderColor: '#cbd5e1' }}
+              title={`Color selected words: ${c.name}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => actions?.applyInkColor?.(c.hex)}
+            />
+          ))}
+        </div>
       </div>
 
       <div className="dock-section">
-        <div className="dock-label">Text Size</div>
+        <div className="dock-label">Size &amp; Symbols</div>
         <div className="dock-size-row">
           <button
             type="button"
@@ -142,6 +208,34 @@ export default function FormatDock({
           >
             +
           </button>
+        </div>
+        <div className="symbol-picker-wrap">
+          <button
+            type="button"
+            className={`dock-action-btn ${showSymbols ? 'primary' : ''}`}
+            disabled={disabled}
+            title="Insert math & science symbols (θ, π, ∑, √, →...)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setShowSymbols((s) => !s)}
+          >
+            <Sigma size={13} />
+            <span>Symbols</span>
+          </button>
+          {showSymbols && (
+            <div className="symbol-popover">
+              {MATH_SYMBOLS.map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  className="symbol-chip-btn"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => actions?.insertSymbol?.(sym)}
+                >
+                  {sym}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -192,7 +286,7 @@ export default function FormatDock({
             type="button"
             className="dock-action-btn"
             disabled={disabled}
-            title="Insert Advantages / Disadvantages table below"
+            title="Insert table below"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => actions?.insertTableAfter?.()}
           >
@@ -203,7 +297,29 @@ export default function FormatDock({
             type="button"
             className="dock-action-btn"
             disabled={disabled}
-            title="Insert sticky note below"
+            title="Insert interactive study checklist below"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => actions?.insertChecklistAfter?.()}
+          >
+            <CheckSquare size={13} />
+            <span>+ Checklist</span>
+          </button>
+          <button
+            type="button"
+            className="dock-action-btn"
+            disabled={disabled}
+            title="Insert code snippet box below"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => actions?.insertCodeAfter?.()}
+          >
+            <Code2 size={13} />
+            <span>+ Code Box</span>
+          </button>
+          <button
+            type="button"
+            className="dock-action-btn"
+            disabled={disabled}
+            title="Insert sticky callout box below"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => actions?.insertStickyAfter?.()}
           >
@@ -236,4 +352,6 @@ export default function FormatDock({
       </div>
     </aside>
   );
-}
+});
+
+export default FormatDock;

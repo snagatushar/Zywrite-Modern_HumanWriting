@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FolderPlus,
   FilePlus2,
@@ -10,10 +10,13 @@ import {
   X,
   Info,
   Download,
+  Pin,
+  Copy,
+  Tag,
 } from 'lucide-react';
 import { SUBJECT_COLORS, SUBJECT_ICONS } from '../constants/styles';
 
-export default function Sidebar({
+const Sidebar = memo(function Sidebar({
   subjects,
   notes,
   activeSubjectId,
@@ -23,6 +26,8 @@ export default function Sidebar({
   onCreateSubject,
   onDeleteSubject,
   onCreateNote,
+  onDuplicateNote,
+  onTogglePinNote,
   onDeleteNote,
   onOpenStorageModal,
   onOpenInstallGuide,
@@ -34,6 +39,8 @@ export default function Sidebar({
   onClose,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchScope, setSearchScope] = useState('subject'); // 'subject' | 'all'
+  const [activeTagFilter, setActiveTagFilter] = useState('');
   const [showNewSubject, setShowNewSubject] = useState(false);
   const [newSubName, setNewSubName] = useState('');
   const [newSubColor, setNewSubColor] = useState(SUBJECT_COLORS[0]);
@@ -46,20 +53,70 @@ export default function Sidebar({
     }
   }, [showNewSubject]);
 
-  const activeSubject = subjects.find((s) => s.id === activeSubjectId) || subjects[0];
+  const activeSubject = useMemo(
+    () => subjects.find((s) => s.id === activeSubjectId) || subjects[0],
+    [subjects, activeSubjectId]
+  );
 
-  const subjectNotes = notes
-    .filter((n) => n.subjectId === activeSubjectId)
-    .filter((n) => {
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      const titleMatch = (n.title || '').toLowerCase().includes(q);
-      const bodyMatch = (n.blocks || []).some((b) =>
-        (b.content || b.caption || '').toLowerCase().includes(q)
-      );
-      return titleMatch || bodyMatch;
-    })
-    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const subjectCountMap = useMemo(() => {
+    const counts = new Map();
+    if (!isOpen) return counts;
+    for (const n of notes) {
+      counts.set(n.subjectId, (counts.get(n.subjectId) || 0) + 1);
+    }
+    return counts;
+  }, [notes, isOpen]);
+
+  const subjectMap = useMemo(
+    () => (isOpen ? new Map(subjects.map((s) => [s.id, s])) : new Map()),
+    [subjects, isOpen]
+  );
+
+  const allTags = useMemo(() => {
+    if (!isOpen) return [];
+    const seen = new Set();
+    for (const n of notes) {
+      if (!Array.isArray(n.tags)) continue;
+      for (const t of n.tags) {
+        seen.add(t);
+        if (seen.size >= 12) return Array.from(seen);
+      }
+    }
+    return Array.from(seen);
+  }, [notes, isOpen]);
+
+  const subjectNotes = useMemo(() => {
+    if (!isOpen) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return notes
+      .filter((n) => (searchScope === 'all' ? true : n.subjectId === activeSubjectId))
+      .filter((n) => (!activeTagFilter ? true : (n.tags || []).includes(activeTagFilter)))
+      .filter((n) => {
+        if (!q) return true;
+        if ((n.title || '').toLowerCase().includes(q)) return true;
+        if ((n.tags || []).some((t) => t.toLowerCase().includes(q))) return true;
+        return (n.blocks || []).some((b) => {
+          if ((b.content || b.caption || b.title || b.label || '').toLowerCase().includes(q)) {
+            return true;
+          }
+          if (b.type === 'table') {
+            return (
+              (b.headers || []).some((h) => String(h).toLowerCase().includes(q)) ||
+              (b.rows || []).some((r) => r.some((c) => String(c).toLowerCase().includes(q)))
+            );
+          }
+          if (b.type === 'checklist') {
+            return (b.items || []).some((it) => String(it.text || '').toLowerCase().includes(q));
+          }
+          return false;
+        });
+      })
+      .sort((a, b) => {
+        const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        if (pinDiff !== 0) return pinDiff;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
+  }, [notes, isOpen, searchScope, activeSubjectId, activeTagFilter, searchQuery]);
 
   const handleAddSubject = (e) => {
     e.preventDefault();
@@ -157,7 +214,7 @@ export default function Sidebar({
 
         <div className="subject-list">
           {subjects.map((subj) => {
-            const count = notes.filter((n) => n.subjectId === subj.id).length;
+            const count = subjectCountMap.get(subj.id) || 0;
             const isActive = subj.id === activeSubjectId;
             return (
               <div
@@ -212,53 +269,118 @@ export default function Sidebar({
           <Search size={14} className="search-icon" />
           <input
             type="text"
-            placeholder={`Search in ${activeSubject?.name || 'subject'}...`}
+            placeholder={
+              searchScope === 'all'
+                ? 'Search all subjects...'
+                : `Search in ${activeSubject?.name || 'subject'}...`
+            }
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
+          <button
+            type="button"
+            className={`scope-toggle-btn ${searchScope === 'all' ? 'active' : ''}`}
+            title="Toggle between current subject and all subjects search"
+            onClick={() => setSearchScope((s) => (s === 'subject' ? 'all' : 'subject'))}
+          >
+            {searchScope === 'all' ? 'All' : 'Subj'}
+          </button>
         </div>
+
+        {allTags.length > 0 && (
+          <div className="sidebar-tag-strip">
+            <Tag size={11} className="tag-strip-icon" />
+            <button
+              type="button"
+              className={`sidebar-tag-pill ${activeTagFilter === '' ? 'active' : ''}`}
+              onClick={() => setActiveTagFilter('')}
+            >
+              All
+            </button>
+            {allTags.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={`sidebar-tag-pill ${activeTagFilter === t ? 'active' : ''}`}
+                onClick={() => setActiveTagFilter((prev) => (prev === t ? '' : t))}
+              >
+                #{t}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="note-list">
           {subjectNotes.length === 0 ? (
             <div className="empty-notes-hint">
-              No notes here yet. Click <strong>New Note</strong> to start writing!
+              No matching notes. Click <strong>New Note</strong> to start writing!
             </div>
           ) : (
             subjectNotes.map((note) => {
               const isActive = note.id === activeNoteId;
+              const noteSubj = subjectMap.get(note.subjectId);
               const previewText =
                 note.blocks?.find((b) => b.type === 'text' && b.content?.trim())?.content ||
+                note.blocks?.find((b) => b.title?.trim())?.title ||
                 'Empty page';
               return (
                 <div
                   key={note.id}
-                  className={`note-list-item ${isActive ? 'active' : ''}`}
+                  className={`note-list-item ${isActive ? 'active' : ''} ${
+                    note.pinned ? 'pinned' : ''
+                  }`}
                 >
                   <button
                     type="button"
                     className="note-select-btn"
                     onClick={() => {
-                      onSelectNote(note.id);
+                      onSelectNote(note.id, note.subjectId);
                       onClose();
                     }}
                   >
                     <div className="note-item-top">
-                      <span className="note-item-title">{note.title || 'Untitled Note'}</span>
+                      <span className="note-item-title">
+                        {note.pinned ? '📌 ' : ''}
+                        {note.title || 'Untitled Note'}
+                      </span>
                     </div>
                     <div className="note-item-preview">{previewText.slice(0, 64)}</div>
                     <div className="note-item-meta">
+                      {searchScope === 'all' && noteSubj ? `${noteSubj.icon} ${noteSubj.name} · ` : ''}
                       {new Date(note.updatedAt || Date.now()).toLocaleDateString()} ·{' '}
                       {note.blocks?.filter((b) => b.type === 'diagram').length || 0} diagrams
                     </div>
                   </button>
-                  <button
-                    type="button"
-                    className="item-del-btn note-del-btn"
-                    title="Delete note"
-                    onClick={() => onDeleteNote(note.id)}
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  <div className="note-item-actions">
+                    {onTogglePinNote && (
+                      <button
+                        type="button"
+                        className={`item-del-btn note-del-btn ${note.pinned ? 'pin-active' : ''}`}
+                        title={note.pinned ? 'Unpin note' : 'Pin note to top'}
+                        onClick={() => onTogglePinNote(note.id)}
+                      >
+                        <Pin size={12} />
+                      </button>
+                    )}
+                    {onDuplicateNote && (
+                      <button
+                        type="button"
+                        className="item-del-btn note-del-btn"
+                        title="Duplicate note"
+                        onClick={() => onDuplicateNote(note.id)}
+                      >
+                        <Copy size={12} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="item-del-btn note-del-btn"
+                      title="Delete note"
+                      onClick={() => onDeleteNote(note.id)}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 </div>
               );
             })
@@ -301,4 +423,6 @@ export default function Sidebar({
       </div>
     </aside>
   );
-}
+});
+
+export default Sidebar;

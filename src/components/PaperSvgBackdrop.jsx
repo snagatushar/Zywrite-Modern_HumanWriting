@@ -1,11 +1,11 @@
-import React, { useId } from 'react';
+import React, { memo, useId } from 'react';
 
 /**
  * Renders notebook paper background (ivory sheet, red margin, grid, or dots)
  * as foreground vector SVG so it prints reliably in PDF export even when
  * the browser's "Background graphics" print option is unchecked.
  */
-export default function PaperSvgBackdrop({ paperId }) {
+const PaperSvgBackdrop = memo(function PaperSvgBackdrop({ paperId }) {
   const uid = useId().replace(/:/g, '');
   const gridId = `zy-grid-${uid}`;
   const dotsId = `zy-dots-${uid}`;
@@ -65,4 +65,6 @@ export default function PaperSvgBackdrop({ paperId }) {
       )}
     </svg>
   );
-}
+});
+
+export default PaperSvgBackdrop;

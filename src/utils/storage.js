@@ -305,6 +305,18 @@ function noteToReadableMarkdown(note, subjectName) {
         lines.push(`| ${headers.map((_, i) => (row[i] || '').replace(/\n/g, ' ')).join(' | ')} |`);
       }
       lines.push('');
+    } else if (block.type === 'checklist') {
+      if (block.title) lines.push(`### ${block.title}`);
+      for (const item of block.items || []) {
+        lines.push(`- [${item.done ? 'x' : ' '}] ${item.text || ''}`);
+      }
+      lines.push('');
+    } else if (block.type === 'code') {
+      if (block.title) lines.push(`**${block.title}**`);
+      lines.push(`\`\`\`${(block.language || '').toLowerCase()}`);
+      lines.push(block.content || '');
+      lines.push('```');
+      lines.push('');
     }
   }
   return lines.join('\n');
@@ -317,49 +329,71 @@ async function writeFileToDir(dirHandle, fileName, contents) {
   await writable.close();
 }
 
-async function hydrateNotesForExport(notes) {
+async function hydrateNotesForExport(notes, onlyIds = null) {
+  const mediaCache = new Map();
+  const resolveOnce = async (ref) => {
+    if (mediaCache.has(ref)) return mediaCache.get(ref);
+    const dataUrl = await resolveMediaToDataUrl(ref);
+    mediaCache.set(ref, dataUrl);
+    return dataUrl;
+  };
   const out = [];
   for (const note of notes || []) {
+    if (onlyIds && !onlyIds.has(note.id)) {
+      out.push(note);
+      continue;
+    }
     const nextBlocks = [];
     for (const blk of note.blocks || []) {
       if (blk.type === 'image' && isMediaRef(blk.src)) {
-        const dataUrl = await resolveMediaToDataUrl(blk.src);
-        nextBlocks.push({ ...blk, src: dataUrl });
+        nextBlocks.push({ ...blk, src: await resolveOnce(blk.src) });
       } else if (blk.type === 'diagram' && isMediaRef(blk.backgroundImage)) {
-        const dataUrl = await resolveMediaToDataUrl(blk.backgroundImage);
-        nextBlocks.push({ ...blk, backgroundImage: dataUrl });
+        nextBlocks.push({ ...blk, backgroundImage: await resolveOnce(blk.backgroundImage) });
       } else {
         nextBlocks.push(blk);
       }
     }
     out.push({ ...note, blocks: nextBlocks });
   }
+  mediaCache.clear();
   return out;
 }
 
-export async function syncAllToLocalFolder(dirHandle, subjects, notes) {
+export async function syncAllToLocalFolder(dirHandle, subjects, notes, options = {}) {
   const permitted = await verifyFolderPermission(dirHandle, false);
   if (!permitted) {
     throw new Error('Folder permission not granted');
   }
 
+  const changedIds =
+    options.changedNoteIds && options.changedNoteIds.size > 0 ? options.changedNoteIds : null;
+  const writeMaster = options.writeMaster !== false;
+
   const exportNotes = await hydrateNotesForExport(notes);
-  const masterJson = JSON.stringify(
-    { version: 1, exportedAt: new Date().toISOString(), subjects, notes: exportNotes },
-    null,
-    2
-  );
   const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+  const masterJson = writeMaster
+    ? JSON.stringify({
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        subjects,
+        notes: exportNotes,
+      })
+    : null;
 
   if (dirHandle?.isElectronFolder && isElectronFsAvailable()) {
-    const filesToWrite = [{ subdir: null, fileName: 'zywrite-backup.json', content: masterJson }];
+    const filesToWrite = [];
+    if (masterJson) {
+      filesToWrite.push({ subdir: null, fileName: 'zywrite-backup.json', content: masterJson });
+    }
     for (const subject of subjects) {
       const folderName = sanitizeFileName(`${subject.icon || ''} ${subject.name}`);
-      const subjectNotes = exportNotes.filter((n) => n.subjectId === subject.id);
+      const subjectNotes = exportNotes.filter(
+        (n) => n.subjectId === subject.id && (!changedIds || changedIds.has(n.id))
+      );
       for (const note of subjectNotes) {
         const base = `${sanitizeFileName(note.title)}_${note.id.slice(0, 6)}`;
         filesToWrite.push(
-          { subdir: folderName, fileName: `${base}.json`, content: JSON.stringify(note, null, 2) },
+          { subdir: folderName, fileName: `${base}.json`, content: JSON.stringify(note) },
           {
             subdir: folderName,
             fileName: `${base}.md`,
@@ -368,22 +402,28 @@ export async function syncAllToLocalFolder(dirHandle, subjects, notes) {
         );
       }
     }
-    await window.zywriteDesktopFs.writeFolderFiles(filesToWrite);
+    if (filesToWrite.length > 0) {
+      await window.zywriteDesktopFs.writeFolderFiles(filesToWrite);
+    }
     return { syncedNotes: notes.length, syncedSubjects: subjects.length, at: Date.now() };
   }
 
-  // Write master index
-  await writeFileToDir(dirHandle, 'zywrite-backup.json', masterJson);
+  if (masterJson) {
+    await writeFileToDir(dirHandle, 'zywrite-backup.json', masterJson);
+  }
 
   // Organize into Subject folders with both JSON (editable) and Markdown (human readable)
   for (const subject of subjects) {
     const folderName = sanitizeFileName(`${subject.icon || ''} ${subject.name}`);
+    const subjectNotes = exportNotes.filter(
+      (n) => n.subjectId === subject.id && (!changedIds || changedIds.has(n.id))
+    );
+    if (subjectNotes.length === 0) continue;
     const subjectDir = await dirHandle.getDirectoryHandle(folderName, { create: true });
-    const subjectNotes = exportNotes.filter((n) => n.subjectId === subject.id);
 
     for (const note of subjectNotes) {
       const base = `${sanitizeFileName(note.title)}_${note.id.slice(0, 6)}`;
-      await writeFileToDir(subjectDir, `${base}.json`, JSON.stringify(note, null, 2));
+      await writeFileToDir(subjectDir, `${base}.json`, JSON.stringify(note));
       await writeFileToDir(
         subjectDir,
         `${base}.md`,
@@ -427,6 +467,23 @@ const MAX_BACKUP_ELEMENTS_TOTAL = 40000;
 const MAX_BACKUP_POINTS_TOTAL = 500000;
 const MAX_BACKUP_CHARS_TOTAL = 20000000;
 
+const FORBIDDEN_IDS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'toString',
+  'valueOf',
+  'hasOwnProperty',
+]);
+
+function safeId(val, fallbackPrefix, budget = null) {
+  const s = safeStr(val, 64, `${fallbackPrefix}-${Date.now()}`, budget).trim();
+  if (!s || FORBIDDEN_IDS.has(s)) {
+    return `${fallbackPrefix}-${Date.now()}`;
+  }
+  return s;
+}
+
 function safeStr(val, maxLen = 500, fallback = '', budget = null) {
   if (typeof val !== 'string') return fallback;
   let limit = maxLen;
@@ -466,7 +523,7 @@ function sanitizeDiagramElement(el, budget = null) {
   if (!allowedTools.has(el.tool)) return null;
 
   const clean = {
-    id: safeStr(el.id, 64, `el-${Date.now()}`, budget),
+    id: safeId(el.id, 'el', budget),
     tool: el.tool,
     color: SAFE_HEX_RE.test(el.color) ? el.color : '#1d4ed8',
     width: safeNum(el.width, 0.5, 20, 2.5),
@@ -519,7 +576,7 @@ function sanitizeBlock(blk, budget = null) {
     if (budget.blocks >= MAX_BACKUP_BLOCKS_TOTAL) return null;
     budget.blocks += 1;
   }
-  const id = safeStr(blk.id, 64, `blk-${Date.now()}`, budget);
+  const id = safeId(blk.id, 'blk', budget);
 
   if (blk.type === 'text') {
     return {
@@ -540,9 +597,9 @@ function sanitizeBlock(blk, budget = null) {
 
   if (blk.type === 'table') {
     const headers = Array.isArray(blk.headers)
-      ? blk.headers.slice(0, 6).map((h) => safeStr(h, 80, 'Column', budget))
+      ? blk.headers.slice(0, 8).map((h) => safeStr(h, 80, 'Column', budget))
       : ['Advantages', 'Disadvantages'];
-    const safeColCount = Math.min(6, Math.max(2, headers.length));
+    const safeColCount = Math.min(8, Math.max(2, headers.length));
     const rows = [];
     if (Array.isArray(blk.rows)) {
       const cappedRows = blk.rows.slice(0, 100);
@@ -563,6 +620,34 @@ function sanitizeBlock(blk, budget = null) {
       title: safeStr(blk.title, 160, 'Advantages vs Disadvantages', budget),
       headers,
       rows,
+      hideHeader: Boolean(blk.hideHeader),
+      align: blk.align === 'center' ? 'center' : 'left',
+    };
+  }
+
+  if (blk.type === 'checklist') {
+    const items = Array.isArray(blk.items)
+      ? blk.items.slice(0, 200).map((it, idx) => ({
+          id: safeId(it?.id, `${id}-i${idx}`, budget),
+          text: safeStr(it?.text, 500, '', budget),
+          done: Boolean(it?.done),
+        }))
+      : [{ id: `${id}-item-0`, text: '', done: false }];
+    return {
+      id,
+      type: 'checklist',
+      title: safeStr(blk.title, 160, 'Study Checklist', budget),
+      items,
+    };
+  }
+
+  if (blk.type === 'code') {
+    return {
+      id,
+      type: 'code',
+      title: safeStr(blk.title, 120, '', budget),
+      language: safeStr(blk.language, 40, 'JavaScript', budget),
+      content: safeStr(blk.content, 100000, '', budget),
     };
   }
 
@@ -634,7 +719,7 @@ export function sanitizeWorkspaceBackup(raw) {
     .slice(0, 200)
     .filter((s) => s && typeof s === 'object' && !Array.isArray(s))
     .map((s) => ({
-      id: safeStr(s.id, 64, `subj-${Date.now()}`, budget),
+      id: safeId(s.id, 'subj', budget),
       name: safeStr(s.name, 100, 'Untitled Subject', budget),
       color: SAFE_HEX_RE.test(s.color) ? s.color : '#2563eb',
       icon: safeStr(s.icon, 16, '📘', budget),
@@ -653,11 +738,18 @@ export function sanitizeWorkspaceBackup(raw) {
             .filter(Boolean)
         : [];
       return {
-        id: safeStr(n.id, 64, `note-${Date.now()}`, budget),
-        subjectId: safeStr(n.subjectId, 64, subjects[0]?.id || 'subj-default', budget),
+        id: safeId(n.id, 'note', budget),
+        subjectId: safeId(n.subjectId, subjects[0]?.id || 'subj-default', budget),
         title: safeStr(n.title, 200, 'Untitled Note', budget),
         createdAt: safeNum(n.createdAt, 0, 9999999999999, Date.now()),
         updatedAt: safeNum(n.updatedAt, 0, 9999999999999, Date.now()),
+        pinned: Boolean(n.pinned),
+        tags: Array.isArray(n.tags)
+          ? n.tags
+              .slice(0, 8)
+              .map((t) => safeStr(t, 32, '', budget).trim())
+              .filter(Boolean)
+          : [],
         style: {
           fontId: safeStr(styleObj.fontId, 40, 'caveat'),
           inkId: safeStr(styleObj.inkId, 40, 'royal-blue'),
@@ -767,16 +859,29 @@ export async function offloadBackupNotesMedia(cleanWorkspace) {
 
 export async function downloadBackupFile(subjects, notes) {
   const exportNotes = await hydrateNotesForExport(notes);
-  const payload = JSON.stringify(
-    { version: 1, exportedAt: new Date().toISOString(), subjects, notes: exportNotes },
-    null,
-    2
-  );
+  const payload = JSON.stringify({
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    subjects,
+    notes: exportNotes,
+  });
   const blob = new Blob([payload], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = `zywrite-backup-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export function downloadSingleNoteMarkdown(note, subjectName) {
+  if (!note) return;
+  const md = noteToReadableMarkdown(note, subjectName);
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${sanitizeFileName(note.title || 'Zywrite-Note')}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -133,6 +133,30 @@ export const HIGHLIGHT_COLORS = [
   { id: 'blue', name: 'Sky', rgba: 'rgba(147, 197, 253, 0.5)', border: '#3b82f6' },
 ];
 
+export const CALLOUT_PRESETS = [
+  { id: 'yellow', label: 'Key Point', titlePlaceholder: 'Key Point...' },
+  { id: 'blue', label: 'Formula Box', titlePlaceholder: 'Formula / Equation...' },
+  { id: 'green', label: 'Exam Tip', titlePlaceholder: 'Exam Tip / Trick...' },
+  { id: 'pink', label: 'Mistake / Warning', titlePlaceholder: 'Common Mistake...' },
+];
+
+export const MATH_SYMBOLS = [
+  'θ', 'α', 'β', 'γ', 'Δ', 'π', 'λ', 'Ω',
+  '∑', '∫', '√', '∞', '≈', '≠', '≤', '≥',
+  '→', '⇒', '±', '°', '²', '³', '·', '÷',
+];
+
+export const CODE_LANGUAGES = [
+  'JavaScript',
+  'Python',
+  'Java',
+  'C++',
+  'SQL',
+  'Bash',
+  'HTML/CSS',
+  'Pseudocode',
+];
+
 export const SUBJECT_COLORS = [
   '#2563eb',
   '#7c3aed',

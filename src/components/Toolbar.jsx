@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { memo, useState, useRef, useEffect } from 'react';
 import {
   PanelLeft,
   ClipboardPaste,
@@ -17,10 +17,22 @@ import {
   Undo2,
   Redo2,
   Download,
+  CheckSquare,
+  Code2,
+  EyeOff,
+  Search,
 } from 'lucide-react';
 import { HANDWRITING_FONTS, INK_COLORS, PAPER_STYLES } from '../constants/styles';
 
-export default function Toolbar({
+const TABLE_QUICK_PRESETS = [
+  { label: 'Advantages vs Disadvantages', headers: ['Advantages', 'Disadvantages'], rows: 2 },
+  { label: 'Pros vs Cons', headers: ['Pros', 'Cons'], rows: 2 },
+  { label: 'Concept A vs Concept B', headers: ['Concept A', 'Concept B'], rows: 3 },
+  { label: 'Term & Explanation', headers: ['Term / Topic', 'Explanation'], rows: 3 },
+  { label: 'Study Timetable', headers: ['Time', 'Topic', 'Status'], rows: 3 },
+];
+
+const Toolbar = memo(function Toolbar({
   noteStyle,
   onUpdateStyle,
   onOpenPasteWizard,
@@ -28,8 +40,15 @@ export default function Toolbar({
   onAddDiagramBlock,
   onAddImageBlock,
   onAddTableBlock,
+  onAddChecklistBlock,
+  onAddCodeBlock,
   onAddStickyBlock,
   onPrintPdf,
+  onExportMarkdown,
+  quizMode,
+  onToggleQuizMode,
+  findOpen,
+  onToggleFind,
   onOpenStorageModal,
   onOpenShortcuts,
   onOpenInstallGuide,
@@ -46,8 +65,11 @@ export default function Toolbar({
 }) {
   const [fontMenuOpen, setFontMenuOpen] = useState(false);
   const [pdfMenuOpen, setPdfMenuOpen] = useState(false);
+  const [tableMenuOpen, setTableMenuOpen] = useState(false);
+  const [hoverGrid, setHoverGrid] = useState({ r: 2, c: 2 });
   const fontMenuRef = useRef(null);
   const pdfMenuRef = useRef(null);
+  const tableMenuRef = useRef(null);
 
   const activeFont =
     HANDWRITING_FONTS.find((f) => f.id === noteStyle.fontId) || HANDWRITING_FONTS[0];
@@ -59,6 +81,9 @@ export default function Toolbar({
       }
       if (pdfMenuRef.current && !pdfMenuRef.current.contains(e.target)) {
         setPdfMenuOpen(false);
+      }
+      if (tableMenuRef.current && !tableMenuRef.current.contains(e.target)) {
+        setTableMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -231,9 +256,29 @@ export default function Toolbar({
         {/* Right Actions */}
         <button
           type="button"
+          className={`tool-pill ${findOpen ? 'active' : ''}`}
+          onClick={onToggleFind}
+          title="Find in current note (Ctrl+F)"
+        >
+          <Search size={14} />
+          <span>Find</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tool-pill ${quizMode ? 'active' : ''}`}
+          onClick={onToggleQuizMode}
+          title="Revision / Quiz Mode: blur highlights & table answers to test yourself"
+        >
+          <EyeOff size={14} />
+          <span>{quizMode ? 'Quiz On' : 'Quiz Mode'}</span>
+        </button>
+
+        <button
+          type="button"
           className="tool-pill accent"
           onClick={onOpenPasteWizard}
-          title="Paste large text and auto-format into handwritten blocks"
+          title="Paste large text/tables and auto-format into handwritten blocks"
         >
           <ClipboardPaste size={14} />
           <span>Paste Text</span>
@@ -244,16 +289,16 @@ export default function Toolbar({
             type="button"
             className="tool-pill"
             onClick={() => setPdfMenuOpen((o) => !o)}
-            title="Export PDF (Page by Page or Full in 1 Page)"
+            title="Export PDF or Markdown"
           >
             <Printer size={14} />
-            <span>PDF</span>
+            <span>Export</span>
             <ChevronDown size={13} />
           </button>
 
           {pdfMenuOpen && (
             <div className="pdf-dropdown">
-              <div className="fp-dropdown-head">Export as PDF</div>
+              <div className="fp-dropdown-head">Export Note</div>
               <button
                 type="button"
                 className="pdf-option"
@@ -262,7 +307,7 @@ export default function Toolbar({
                   void onPrintPdf('paginated');
                 }}
               >
-                <span className="pdf-opt-title">Page by Page (A4 Multi-Page)</span>
+                <span className="pdf-opt-title">PDF — Page by Page (A4)</span>
                 <span className="pdf-opt-sub">
                   Standard A4 pages with clean block breaks
                 </span>
@@ -275,7 +320,7 @@ export default function Toolbar({
                   void onPrintPdf('book');
                 }}
               >
-                <span className="pdf-opt-title">Book Spread (Side-by-Side 2 Pages)</span>
+                <span className="pdf-opt-title">PDF — Book Spread (2 Pages)</span>
                 <span className="pdf-opt-sub">
                   Open notebook layout: Left Page | Right Page
                 </span>
@@ -288,11 +333,26 @@ export default function Toolbar({
                   void onPrintPdf('single');
                 }}
               >
-                <span className="pdf-opt-title">Full in 1 Page (No Breaks)</span>
+                <span className="pdf-opt-title">PDF — Full in 1 Page</span>
                 <span className="pdf-opt-sub">
                   Entire note on one continuous PDF page
                 </span>
               </button>
+              {onExportMarkdown && (
+                <button
+                  type="button"
+                  className="pdf-option"
+                  onClick={() => {
+                    setPdfMenuOpen(false);
+                    onExportMarkdown();
+                  }}
+                >
+                  <span className="pdf-opt-title">Markdown File (.md)</span>
+                  <span className="pdf-opt-sub">
+                    Clean plain-text Markdown copy of active note
+                  </span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -355,25 +415,100 @@ export default function Toolbar({
         <span className="insert-label">Insert anywhere:</span>
         <button type="button" className="insert-chip" onClick={onAddTextBlock}>
           <Type size={13} />
-          <span>+ Text Block</span>
+          <span>+ Text</span>
         </button>
         <button type="button" className="insert-chip primary" onClick={onAddDiagramBlock}>
           <PenTool size={13} />
-          <span>+ Sketch / Diagram</span>
+          <span>+ Diagram</span>
         </button>
         <button type="button" className="insert-chip" onClick={onAddImageBlock}>
           <ImagePlus size={13} />
           <span>+ Image</span>
         </button>
-        <button type="button" className="insert-chip" onClick={onAddTableBlock}>
-          <Table2 size={13} />
-          <span>+ Advantages / Difference Table</span>
+        <div className="table-insert-wrap" ref={tableMenuRef}>
+          <button
+            type="button"
+            className={`insert-chip ${tableMenuOpen ? 'primary' : ''}`}
+            onClick={() => setTableMenuOpen((o) => !o)}
+          >
+            <Table2 size={13} />
+            <span>+ Table</span>
+            <ChevronDown size={12} />
+          </button>
+
+          {tableMenuOpen && (
+            <div className="table-picker-dropdown">
+              <div className="fp-dropdown-head">
+                Pick Table Size ({hoverGrid.r} × {hoverGrid.c})
+              </div>
+              <div className="tbl-grid-matrix">
+                {[1, 2, 3, 4, 5, 6].map((r) =>
+                  [1, 2, 3, 4, 5, 6].map((c) => {
+                    const active = r <= hoverGrid.r && c <= hoverGrid.c;
+                    return (
+                      <button
+                        key={`${r}-${c}`}
+                        type="button"
+                        aria-label={`Insert ${r} by ${c} table`}
+                        className={`tbl-grid-cell ${active ? 'active' : ''}`}
+                        onMouseEnter={() => setHoverGrid({ r, c: Math.max(2, c) })}
+                        onClick={() => {
+                          const cols = Math.max(2, c);
+                          setTableMenuOpen(false);
+                          onAddTableBlock({
+                            title: 'Comparison Table',
+                            headers: Array.from({ length: cols }, (_, i) => `Column ${i + 1}`),
+                            rows: Array.from({ length: r }, () =>
+                              Array.from({ length: cols }, () => '')
+                            ),
+                          });
+                        }}
+                      />
+                    );
+                  })
+                )}
+              </div>
+              <div className="fp-dropdown-head" style={{ marginTop: 6 }}>
+                Quick Templates
+              </div>
+              {TABLE_QUICK_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className="pdf-option"
+                  onClick={() => {
+                    setTableMenuOpen(false);
+                    onAddTableBlock({
+                      title: preset.label,
+                      headers: [...preset.headers],
+                      rows: Array.from({ length: preset.rows }, () =>
+                        Array.from({ length: preset.headers.length }, () => '')
+                      ),
+                    });
+                  }}
+                >
+                  <span className="pdf-opt-title">{preset.label}</span>
+                  <span className="pdf-opt-sub">{preset.headers.join(' | ')}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <button type="button" className="insert-chip" onClick={onAddChecklistBlock}>
+          <CheckSquare size={13} />
+          <span>+ Checklist</span>
+        </button>
+        <button type="button" className="insert-chip" onClick={onAddCodeBlock}>
+          <Code2 size={13} />
+          <span>+ Code Box</span>
         </button>
         <button type="button" className="insert-chip" onClick={onAddStickyBlock}>
           <StickyNote size={13} />
-          <span>+ Sticky / Formula Box</span>
+          <span>+ Sticky Box</span>
         </button>
       </div>
     </header>
   );
-}
+});
+
+export default Toolbar;

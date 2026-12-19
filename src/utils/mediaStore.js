@@ -82,19 +82,24 @@ export function blobToDataUrl(blob) {
 }
 
 export function dataUrlToBlob(dataUrl) {
-  if (typeof dataUrl !== 'string') return null;
+  if (typeof dataUrl !== 'string' || dataUrl.length > 8 * 1024 * 1024) return null;
   const marker = ';base64,';
   const idx = dataUrl.indexOf(marker);
-  if (idx === -1) return null;
+  if (idx === -1 || idx < 5) return null;
   const mime = dataUrl.slice(5, idx).toLowerCase();
   if (!ALLOWED_IMAGE_TYPES.has(mime)) return null;
   const b64 = dataUrl.slice(idx + marker.length);
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
+  if (!b64) return null;
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
   }
-  return new Blob([bytes], { type: mime });
 }
 
 async function compressImageBlob(file) {

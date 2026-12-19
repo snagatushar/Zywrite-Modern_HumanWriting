@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { ChevronUp, ChevronDown, Trash2 } from 'lucide-react';
 import { humanizePastedText, getHumanMicroStyle } from '../utils/humanizer';
 import { HANDWRITING_FONTS } from '../constants/styles';
@@ -9,7 +9,17 @@ import {
   buildSafeDomFragment,
 } from '../utils/sanitizeHtml';
 import { extractClipboardImageFile } from '../utils/mediaStore';
+import { extractTablesAndTextFromClipboard } from '../utils/tableParser';
 import { validateAndReadImageFile } from './ImageBlock';
+
+const SLASH_ITEMS = [
+  { id: 'diagram', label: '/diagram', desc: 'Hand-drawn canvas sketch' },
+  { id: 'table', label: '/table', desc: 'Comparison or grid table' },
+  { id: 'todo', label: '/todo', desc: 'Interactive study checklist' },
+  { id: 'code', label: '/code', desc: 'Syntax code snippet box' },
+  { id: 'sticky', label: '/sticky', desc: 'Key point / formula callout' },
+  { id: 'image', label: '/image', desc: 'Insert image block' },
+];
 
 const TextBlock = memo(function TextBlock({
   block,
@@ -18,6 +28,7 @@ const TextBlock = memo(function TextBlock({
   fontSize,
   paperId,
   humanize,
+  quizMode,
   isFocused,
   onFocusBlock,
   registerActions,
@@ -26,6 +37,9 @@ const TextBlock = memo(function TextBlock({
   onInsertImageAtCursor,
   onInsertStickyAfter,
   onInsertTableAfter,
+  onInsertChecklistAfter,
+  onInsertCodeAfter,
+  onInsertClipboardContent,
   onDelete,
   onMoveUp,
   onMoveDown,
@@ -38,8 +52,11 @@ const TextBlock = memo(function TextBlock({
   const lastSyncTokenRef = useRef(block.syncToken || 0);
   const savedRangeRef = useRef(null);
   const emitTimerRef = useRef(null);
+  const slashBlurTimerRef = useRef(null);
   const latestBlockRef = useRef(block);
   latestBlockRef.current = block;
+  const [slashMenu, setSlashMenu] = useState(null);
+  const [slashIndex, setSlashIndex] = useState(0);
 
   const effectiveFontMeta =
     (block.fontId && HANDWRITING_FONTS.find((f) => f.id === block.fontId)) || fontMeta;
@@ -90,10 +107,10 @@ const TextBlock = memo(function TextBlock({
     }
     const el = editorRef.current;
     if (!el) return;
-    const rawHtml = el.innerHTML;
+    const rawHtml = el.innerHTML.slice(0, 400000);
     if (rawHtml === lastHtmlRef.current) return;
     lastHtmlRef.current = rawHtml;
-    const plain = (el.innerText || '').replace(/\r\n/g, '\n');
+    const plain = (el.innerText || '').replace(/\r\n/g, '\n').slice(0, 200000);
     onChange(
       {
         ...latestBlockRef.current,
@@ -126,6 +143,11 @@ const TextBlock = memo(function TextBlock({
       if (emitTimerRef.current) {
         clearTimeout(emitTimerRef.current);
       }
+      if (slashBlurTimerRef.current) {
+        clearTimeout(slashBlurTimerRef.current);
+      }
+      savedRangeRef.current = null;
+      lastHtmlRef.current = '';
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -276,6 +298,75 @@ const TextBlock = memo(function TextBlock({
     const range = restoreSelection();
     if (!range || range.collapsed) return;
     document.execCommand('bold', false, null);
+    saveSelection();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+  };
+
+  const toggleItalic = () => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+    const range = restoreSelection();
+    if (!range || range.collapsed) return;
+    document.execCommand('italic', false, null);
+    saveSelection();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+  };
+
+  const toggleStrike = () => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+    const range = restoreSelection();
+    if (!range || range.collapsed) return;
+    document.execCommand('strikeThrough', false, null);
+    saveSelection();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+  };
+
+  const applyInkColor = (hex) => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+    const range = restoreSelection();
+    if (!range || range.collapsed) return;
+    try {
+      document.execCommand('styleWithCSS', false, true);
+    } catch {
+      // ignore
+    }
+    document.execCommand('foreColor', false, hex);
+    saveSelection();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+  };
+
+  const insertSymbolAtCursor = (symbol) => {
+    const range = restoreSelection();
+    const el = editorRef.current;
+    if (!el) return;
+    if (!range) el.focus();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+    document.execCommand('insertText', false, symbol);
+    saveSelection();
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+  };
+
+  const applyLineListPrefix = (ordered = false) => {
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+    const range = restoreSelection();
+    const el = editorRef.current;
+    if (!el) return;
+    if (!range || range.collapsed) {
+      el.focus();
+      document.execCommand('insertText', false, ordered ? '1. ' : '→ ');
+      saveSelection();
+      emitChangeImmediate({ historyMode: 'checkpoint' });
+      return;
+    }
+    const selectedText = range.toString();
+    const lines = selectedText.split('\n');
+    const formatted = lines
+      .map((line, i) => {
+        const trimmed = line.trimStart();
+        if (!trimmed) return line;
+        return ordered ? `${i + 1}. ${trimmed}` : `→ ${trimmed}`;
+      })
+      .join('\n');
+    document.execCommand('insertText', false, formatted);
     saveSelection();
     emitChangeImmediate({ historyMode: 'checkpoint' });
   };
@@ -437,8 +528,14 @@ const TextBlock = memo(function TextBlock({
   const liveActionsRef = useRef({});
   liveActionsRef.current = {
     toggleBold,
+    toggleItalic,
+    toggleStrike,
     toggleUnderline,
     toggleWavyUnderline,
+    applyInkColor,
+    insertSymbol: insertSymbolAtCursor,
+    insertBulletList: () => applyLineListPrefix(false),
+    insertNumberedList: () => applyLineListPrefix(true),
     applyHighlight,
     clearHighlight,
     applyCustomSize,
@@ -449,6 +546,14 @@ const TextBlock = memo(function TextBlock({
     insertTableAfter: () => {
       emitChangeImmediate({ historyMode: 'checkpoint' });
       onInsertTableAfter(block.id);
+    },
+    insertChecklistAfter: () => {
+      emitChangeImmediate({ historyMode: 'checkpoint' });
+      onInsertChecklistAfter?.(block.id);
+    },
+    insertCodeAfter: () => {
+      emitChangeImmediate({ historyMode: 'checkpoint' });
+      onInsertCodeAfter?.(block.id);
     },
     insertStickyAfter: () => {
       emitChangeImmediate({ historyMode: 'checkpoint' });
@@ -463,8 +568,14 @@ const TextBlock = memo(function TextBlock({
   useEffect(() => {
     const stableProxy = {
       toggleBold: () => liveActionsRef.current.toggleBold(),
+      toggleItalic: () => liveActionsRef.current.toggleItalic(),
+      toggleStrike: () => liveActionsRef.current.toggleStrike(),
       toggleUnderline: () => liveActionsRef.current.toggleUnderline(),
       toggleWavyUnderline: () => liveActionsRef.current.toggleWavyUnderline(),
+      applyInkColor: (hex) => liveActionsRef.current.applyInkColor(hex),
+      insertSymbol: (sym) => liveActionsRef.current.insertSymbol(sym),
+      insertBulletList: () => liveActionsRef.current.insertBulletList(),
+      insertNumberedList: () => liveActionsRef.current.insertNumberedList(),
       applyHighlight: (rgba) => liveActionsRef.current.applyHighlight(rgba),
       clearHighlight: () => liveActionsRef.current.clearHighlight(),
       applyCustomSize: (px) => liveActionsRef.current.applyCustomSize(px),
@@ -472,6 +583,8 @@ const TextBlock = memo(function TextBlock({
       splitAndInsertDiagram: () => liveActionsRef.current.splitAndInsertDiagram(),
       splitAndInsertImage: () => liveActionsRef.current.splitAndInsertImage(),
       insertTableAfter: () => liveActionsRef.current.insertTableAfter(),
+      insertChecklistAfter: () => liveActionsRef.current.insertChecklistAfter(),
+      insertCodeAfter: () => liveActionsRef.current.insertCodeAfter(),
       insertStickyAfter: () => liveActionsRef.current.insertStickyAfter(),
       cleanPasted: () => liveActionsRef.current.cleanPasted(),
       flushPending: () => liveActionsRef.current.flushPending(),
@@ -480,6 +593,69 @@ const TextBlock = memo(function TextBlock({
     registerActions(block.id, stableProxy);
     return () => registerActions(block.id, null);
   }, [block.id, registerActions]);
+
+  const detectSlashCommand = () => {
+    const el = editorRef.current;
+    const sel = window.getSelection();
+    if (!el || !sel || sel.rangeCount === 0) {
+      setSlashMenu(null);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (!range.collapsed || range.startContainer.nodeType !== Node.TEXT_NODE) {
+      setSlashMenu(null);
+      return;
+    }
+    const textBefore = range.startContainer.textContent.slice(0, range.startOffset);
+    const slashIdx = textBefore.lastIndexOf('/');
+    if (slashIdx === -1) {
+      setSlashMenu(null);
+      return;
+    }
+    if (slashIdx > 0 && !/\s/.test(textBefore[slashIdx - 1])) {
+      setSlashMenu(null);
+      return;
+    }
+    const query = textBefore.slice(slashIdx + 1);
+    if (query.length > 14 || /\s/.test(query)) {
+      setSlashMenu(null);
+      return;
+    }
+    const matches = SLASH_ITEMS.filter(
+      (it) =>
+        it.label.slice(1).includes(query.toLowerCase()) ||
+        it.desc.toLowerCase().includes(query.toLowerCase())
+    );
+    if (matches.length === 0) {
+      setSlashMenu(null);
+      return;
+    }
+    setSlashMenu({ query, matches, tokenLen: query.length + 1 });
+    setSlashIndex(0);
+  };
+
+  const executeSlashItem = (item) => {
+    const el = editorRef.current;
+    const sel = window.getSelection();
+    if (el && sel && sel.rangeCount > 0 && slashMenu) {
+      const range = sel.getRangeAt(0);
+      if (range.startContainer.nodeType === Node.TEXT_NODE) {
+        const delRange = document.createRange();
+        const startOffset = Math.max(0, range.startOffset - slashMenu.tokenLen);
+        delRange.setStart(range.startContainer, startOffset);
+        delRange.setEnd(range.startContainer, range.startOffset);
+        delRange.deleteContents();
+      }
+    }
+    setSlashMenu(null);
+    emitChangeImmediate({ historyMode: 'checkpoint' });
+    if (item.id === 'diagram') splitAndInsertDiagram();
+    else if (item.id === 'table') onInsertTableAfter(block.id);
+    else if (item.id === 'todo') onInsertChecklistAfter?.(block.id);
+    else if (item.id === 'code') onInsertCodeAfter?.(block.id);
+    else if (item.id === 'sticky') onInsertStickyAfter(block.id);
+    else if (item.id === 'image') splitAndInsertImage(null);
+  };
 
   const handlePaste = (e) => {
     const imageFile = extractClipboardImageFile(e.clipboardData);
@@ -498,6 +674,13 @@ const TextBlock = memo(function TextBlock({
 
     e.preventDefault();
     const plain = e.clipboardData?.getData('text/plain') || '';
+    const html = e.clipboardData?.getData('text/html') || '';
+    const segments = extractTablesAndTextFromClipboard(plain, html);
+    if (segments.some((s) => s.kind === 'table') && typeof onInsertClipboardContent === 'function') {
+      emitChangeImmediate({ historyMode: 'checkpoint' });
+      onInsertClipboardContent(block.id, getCursorSplitData(), segments);
+      return;
+    }
     if (!plain) return;
     emitChangeImmediate({ historyMode: 'checkpoint' });
     document.execCommand('insertText', false, plain);
@@ -505,6 +688,29 @@ const TextBlock = memo(function TextBlock({
   };
 
   const handleEditorKeyDown = (e) => {
+    if (slashMenu && slashMenu.matches.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashIndex((idx) => (idx + 1) % slashMenu.matches.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIndex((idx) => (idx - 1 + slashMenu.matches.length) % slashMenu.matches.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        executeSlashItem(slashMenu.matches[slashIndex] || slashMenu.matches[0]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSlashMenu(null);
+        return;
+      }
+    }
+
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
     const code = e.code;
@@ -519,6 +725,9 @@ const TextBlock = memo(function TextBlock({
     } else if (!e.shiftKey && (code === 'KeyB' || key === 'b')) {
       e.preventDefault();
       toggleBold();
+    } else if (!e.shiftKey && (code === 'KeyI' || key === 'i')) {
+      e.preventDefault();
+      toggleItalic();
     } else if (!e.shiftKey && (code === 'KeyU' || key === 'u')) {
       e.preventDefault();
       toggleUnderline();
@@ -599,7 +808,9 @@ const TextBlock = memo(function TextBlock({
           aria-multiline="true"
           aria-label="Handwritten note editor"
           tabIndex={0}
-          className={`handwritten-rich-editor ${humanize ? 'human-ink-feel' : ''}`}
+          className={`handwritten-rich-editor ${humanize ? 'human-ink-feel' : ''} ${
+            quizMode ? 'quiz-mode-editor' : ''
+          }`}
           style={{
             fontFamily: effectiveFontMeta.family,
             fontSize: `${computedSize}px`,
@@ -607,9 +818,12 @@ const TextBlock = memo(function TextBlock({
             color: inkHex,
             ...microStyle,
           }}
-          data-placeholder="Paste text or screenshots (Ctrl+V), or write here..."
+          data-placeholder="Write here, paste tables/images (Ctrl+V), or type / for blocks..."
           onFocus={() => onFocusBlock(block.id)}
-          onInput={emitChange}
+          onInput={() => {
+            emitChange();
+            detectSlashCommand();
+          }}
           onKeyDown={handleEditorKeyDown}
           onPaste={handlePaste}
           onMouseUp={saveSelection}
@@ -617,8 +831,28 @@ const TextBlock = memo(function TextBlock({
           onBlur={() => {
             saveSelection();
             emitChangeImmediate({ historyMode: 'typing' });
+            if (slashBlurTimerRef.current) clearTimeout(slashBlurTimerRef.current);
+            slashBlurTimerRef.current = setTimeout(() => setSlashMenu(null), 160);
           }}
         />
+        {slashMenu && slashMenu.matches.length > 0 && (
+          <div className="slash-menu no-print" role="listbox" aria-label="Quick insert block">
+            {slashMenu.matches.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`slash-menu-item ${idx === slashIndex ? 'active' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  executeSlashItem(item);
+                }}
+              >
+                <span className="slash-cmd">{item.label}</span>
+                <span className="slash-desc">{item.desc}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

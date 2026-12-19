@@ -9,7 +9,7 @@ Zywrite is an open-source, offline-first digital notebook designed for students,
 ## Table of Contents
 - [Key Features](#key-features)
 - [Download & Install (All Platforms)](#download--install-all-platforms)
-  - [1. Direct Downloads (v1.0.0)](#1-direct-downloads-v100)
+  - [1. Direct Downloads (v1.1.0)](#1-direct-downloads-v110)
   - [2. Step-by-Step Install Instructions by OS](#2-step-by-step-install-instructions-by-os)
   - [3. Browser Web App (PWA) — Zero-Installer Option](#3-browser-web-app-pwa--zero-installer-option)
 - [Local PC Folder Sync — Setup & How It Works](#local-pc-folder-sync--setup--how-it-works)
@@ -31,14 +31,16 @@ Zywrite is an open-source, offline-first digital notebook designed for students,
 - **12 Bundled Handwriting Fonts (100% Offline via `@fontsource`):**
   - *Caveat*, *Kalam*, *Patrick Hand*, *Indie Flower*, *Architects Daughter*, *Shadows Into Light*, *Gloria Hallelujah*, *Reenie Beanie*, *Nothing You Could Do*, *Covered By Your Grace*, *Dancing Script*, and *Homemade Apple*
 - **7 Pen & Pencil Inks:** Royal Blue Pen, Dark Navy Ink, Black Gel Pen, HB Pencil, Teal Ink, Red Pen, and Violet Pen
-- **Floating Left Format Dock:** Bold, underline, **Important** red wavy underline, 4 highlighter colors (Yellow, Pink, Mint, Sky), custom font sizing, and paste text cleaner
+- **Floating Format Dock:** Bold, italic, strikethrough, underline, **Important** red wavy underline, 5 highlighters, inline pen ink colors, bullet/numbered lists, Math & Science symbol picker, custom font sizing, and paste text cleaner
+- **Slash Commands (`/`), Quiz Mode & In-Note Find:** Type `/` to insert blocks quickly, toggle **Quiz Mode** to blur answers/callouts for self-testing, and press `Ctrl+F` / `⌘+F` to search inside a note
 - **Natural Handwriting Effect:** Optional subtle pen-line humanization (`humanize`) and smart formatting via Paste Wizard
 
 ### Structured & Visual Note Blocks
-- **Inline Hand-Drawn Diagrams:** HTML5 Canvas sketchpad with freehand pen, eraser, lines, arrows, shapes, color palette, and optional background image tracing
+- **Inline Hand-Drawn Diagrams:** HTML5 Canvas sketchpad with freehand pen, eraser, lines, arrows, shapes, color palette, templates, and optional background image tracing
 - **Direct Image Support:** Paste screenshots or images anywhere in a note (`Ctrl+V` / `⌘+V`) or add image blocks directly (stored efficiently in IndexedDB binary storage to keep memory low)
-- **Comparison Tables:** Built-in tabular blocks (such as *Advantages vs. Disadvantages*) styled to match your notebook
-- **Sticky Notes & Subject Sidebar:** Collapsible left sidebar with color-coded, icon-tagged subjects and instant search
+- **Smart Tables & Visual Grid Picker:** Insert custom tables up to 8 columns via the `6×6` grid picker or paste Markdown/HTML/Excel/Sheets tables directly into notes
+- **Checklists, Code Snippets & Callout Sticky Notes:** Interactive to-do checklists with progress, syntax-labeled code boxes, and callout presets (Tip, Warning, Formula, Definition, Exam Important)
+- **Subject Sidebar & Tags:** Collapsible left sidebar with color-coded subjects, **All-Subjects / Current-Subject** search, `#tag` filtering, note pinning, duplication, and live word/read-time stats
 
 ### Paper Styles & PDF Export
 - **4 Paper Backgrounds:** *Ruled Notebook* (with red margin), *Graph / Grid*, *Dotted Journal*, and *Warm Ivory Blank*
@@ -51,18 +53,18 @@ Zywrite is an open-source, offline-first digital notebook designed for students,
 
 ## Download & Install (All Platforms)
 
-### 1. Direct Downloads (v1.0.0)
+### 1. Direct Downloads (v1.1.0)
 Download standalone offline builds from **[GitHub Releases](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/latest)**:
 
 | Platform | Package | Notes |
 |---|---|---|
-| **Windows (10 / 11 x64)** | [Zywrite Setup 1.0.0.exe](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite.Setup.1.0.0.exe) | Full desktop installer (Start Menu + Desktop shortcut) |
-| **Windows Portable (x64)** | [Zywrite 1.0.0.exe](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite.1.0.0.exe) | Run directly from any folder or USB drive without installing |
-| **macOS Apple Silicon (M1–M4)** | [Zywrite-1.0.0-arm64.dmg](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0-arm64.dmg) | Native Apple Silicon `.dmg` |
-| **macOS Intel (x64)** | [Zywrite-1.0.0.dmg](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0.dmg) | Intel Mac `.dmg` |
-| **Linux (Ubuntu / Debian)** | [zywrite_1.0.0_amd64.deb](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/zywrite_1.0.0_amd64.deb) | Install via `apt` / Software Center |
-| **Linux (Universal)** | [Zywrite-1.0.0.AppImage](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0.AppImage) | Works on Fedora, Arch, Mint, Pop!_OS, etc. |
-| **Android (7.0+)** | [Zywrite-Android.apk](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-Android.apk) | Standalone Android APK |
+| **Windows (10 / 11 x64)** | [Zywrite Setup 1.1.0.exe](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite.Setup.1.1.0.exe) | Full desktop installer (Start Menu + Desktop shortcut) |
+| **Windows Portable (x64)** | [Zywrite 1.1.0.exe](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite.1.1.0.exe) | Run directly from any folder or USB drive without installing |
+| **macOS Apple Silicon (M1–M4)** | [Zywrite-1.1.0-arm64.dmg](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite-1.1.0-arm64.dmg) | Native Apple Silicon `.dmg` |
+| **macOS Intel (x64)** | [Zywrite-1.1.0.dmg](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite-1.1.0.dmg) | Intel Mac `.dmg` |
+| **Linux (Ubuntu / Debian)** | [zywrite_1.1.0_amd64.deb](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/zywrite_1.1.0_amd64.deb) | Install via `apt` / Software Center |
+| **Linux (Universal)** | [Zywrite-1.1.0.AppImage](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite-1.1.0.AppImage) | Works on Fedora, Arch, Mint, Pop!_OS, etc. |
+| **Android (7.0+)** | [Zywrite-Android.apk](https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite-Android.apk) | Standalone Android APK |
 
 ---
 
@@ -70,32 +72,32 @@ Download standalone offline builds from **[GitHub Releases](https://github.com/s
 
 #### Windows (10 / 11)
 - **Installer (`.exe`):**
-  1. Download `Zywrite Setup 1.0.0.exe` from Releases above (or via PowerShell below).
+  1. Download `Zywrite Setup 1.1.0.exe` from Releases above (or via PowerShell below).
   2. Double-click the installer (if Windows SmartScreen shows an unknown publisher prompt because this is an unsigned open-source app, click **More info → Run anyway**).
   3. Launch **Zywrite** from your Start Menu or Desktop shortcut.
-- **Portable (`.exe`):** Download `Zywrite 1.0.0.exe` and double-click it directly — no installation required.
+- **Portable (`.exe`):** Download `Zywrite 1.1.0.exe` and double-click it directly — no installation required.
 - **PowerShell Install / Build Commands:**
   ```powershell
   # Option A: Download & run Windows installer directly
-  Invoke-WebRequest -Uri "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite.Setup.1.0.0.exe" -OutFile "Zywrite-Setup-1.0.0.exe"
-  .\Zywrite-Setup-1.0.0.exe
+  Invoke-WebRequest -Uri "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite.Setup.1.1.0.exe" -OutFile "Zywrite-Setup-1.1.0.exe"
+  .\Zywrite-Setup-1.1.0.exe
 
   # Option B: Clone & build installer from source
   git clone https://github.com/snagatushar/Zywrite-Modern_HumanWriting.git
   cd Zywrite-Modern_HumanWriting
   npm install
   npm run dist:win
-  .\release\"Zywrite Setup 1.0.0.exe"
+  .\release\"Zywrite Setup 1.1.0.exe"
   ```
 
 #### macOS (Apple Silicon & Intel)
-1. Download `Zywrite-1.0.0-arm64.dmg` (M1–M4) or `Zywrite-1.0.0.dmg` (Intel).
+1. Download `Zywrite-1.1.0-arm64.dmg` (M1–M4) or `Zywrite-1.1.0.dmg` (Intel).
 2. Open the `.dmg` and drag **Zywrite** into your **Applications** folder.
 3. **First-time launch (unsigned open-source app):** Right-click **Zywrite** in Applications → **Open**, or run once in Terminal:
    ```bash
    # Option A: Download, mount DMG (Apple Silicon example), and allow unsigned app
-   curl -L -o Zywrite.dmg "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0-arm64.dmg"
-   # (For Intel Mac, use Zywrite-1.0.0.dmg instead)
+   curl -L -o Zywrite.dmg "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite-1.1.0-arm64.dmg"
+   # (For Intel Mac, use Zywrite-1.1.0.dmg instead)
    open Zywrite.dmg
    # After dragging Zywrite.app into /Applications:
    xattr -cr /Applications/Zywrite.app
@@ -111,14 +113,14 @@ Download standalone offline builds from **[GitHub Releases](https://github.com/s
 #### Linux (Ubuntu / Debian / Fedora / Arch)
 - **Debian / Ubuntu / Mint (`.deb`):**
   ```bash
-  curl -L -o zywrite_1.0.0_amd64.deb "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/zywrite_1.0.0_amd64.deb"
-  sudo apt install ./zywrite_1.0.0_amd64.deb
+  curl -L -o zywrite_1.1.0_amd64.deb "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/zywrite_1.1.0_amd64.deb"
+  sudo apt install ./zywrite_1.1.0_amd64.deb
   ```
 - **Universal AppImage (Fedora / Arch / Any Distro):**
   ```bash
-  curl -L -o Zywrite-1.0.0.AppImage "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-1.0.0.AppImage"
-  chmod +x Zywrite-1.0.0.AppImage
-  ./Zywrite-1.0.0.AppImage
+  curl -L -o Zywrite-1.1.0.AppImage "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite-1.1.0.AppImage"
+  chmod +x Zywrite-1.1.0.AppImage
+  ./Zywrite-1.1.0.AppImage
   ```
 - **Build from source on Linux:**
   ```bash
@@ -131,7 +133,7 @@ Download standalone offline builds from **[GitHub Releases](https://github.com/s
 #### Android (`.apk`)
 1. Download `Zywrite-Android.apk` onto your phone and tap it to install (allow **Install unknown apps** if prompted), **or** download and install over USB with ADB:
    ```bash
-   curl -L -o Zywrite-Android.apk "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.0.0/Zywrite-Android.apk"
+   curl -L -o Zywrite-Android.apk "https://github.com/snagatushar/Zywrite-Modern_HumanWriting/releases/download/v1.1.0/Zywrite-Android.apk"
    adb install Zywrite-Android.apk
    ```
 

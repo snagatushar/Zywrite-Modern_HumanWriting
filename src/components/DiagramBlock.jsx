@@ -174,7 +174,7 @@ function drawElement(ctx, el, sketchy, fontFamily) {
 }
 
 function makeTemplateElements(templateKey, width, height) {
-  const idBase = `tpl-${Date.now()}`;
+  const idBase = createId('tpl');
   if (templateKey === 'axes') {
     return [
       {
@@ -335,6 +335,9 @@ const DiagramBlock = memo(function DiagramBlock({
     img.src = bgUrl;
     return () => {
       cancelled = true;
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bgUrl]);
@@ -441,9 +444,11 @@ const DiagramBlock = memo(function DiagramBlock({
       if (last) {
         const dx = pt.x - last.x;
         const dy = pt.y - last.y;
-        if (dx * dx + dy * dy < 4) return;
+        if (dx * dx + dy * dy < 9) return;
       }
-      draft.points.push(pt);
+      if (draft.points.length < 2000) {
+        draft.points.push(pt);
+      }
     } else {
       draft.end = pt;
     }
@@ -456,13 +461,13 @@ const DiagramBlock = memo(function DiagramBlock({
     draftRef.current = null;
     setHasDraft(false);
     setRedoStack([]);
-    onChange({ ...block, elements: [...elements, draft] });
+    onChange({ ...block, elements: [...elements.slice(-1999), draft] });
   };
 
   const handleUndo = () => {
     if (elements.length === 0) return;
     const popped = elements[elements.length - 1];
-    setRedoStack((prev) => [...prev, popped]);
+    setRedoStack((prev) => [...prev.slice(-39), popped]);
     onChange({ ...block, elements: elements.slice(0, -1) });
   };
 
@@ -470,7 +475,7 @@ const DiagramBlock = memo(function DiagramBlock({
     if (redoStack.length === 0) return;
     const restored = redoStack[redoStack.length - 1];
     setRedoStack((prev) => prev.slice(0, -1));
-    onChange({ ...block, elements: [...elements, restored] });
+    onChange({ ...block, elements: [...elements.slice(-1999), restored] });
   };
 
   const handleClear = () => {
@@ -499,14 +504,14 @@ const DiagramBlock = memo(function DiagramBlock({
   const handleCommitTextLabel = () => {
     if (textPrompt && textPrompt.value.trim()) {
       const el = {
-        id: `el-${Date.now()}`,
+        id: createId('el'),
         tool: 'text',
         color,
         width: strokeWidth,
         start: { x: textPrompt.x, y: textPrompt.y },
-        text: textPrompt.value.trim(),
+        text: textPrompt.value.trim().slice(0, 500),
       };
-      onChange({ ...block, elements: [...elements, el] });
+      onChange({ ...block, elements: [...elements.slice(-1999), el] });
       setRedoStack([]);
     }
     setTextPrompt(null);
