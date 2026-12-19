@@ -1768,9 +1768,7 @@ export default function App() {
     if (mediaRefs.length > 0) {
       await Promise.all(mediaRefs.map((ref) => resolveMediaDisplayUrl(ref).catch(() => null)));
     }
-    if (document.fonts?.ready) {
-      await document.fonts.ready.catch(() => {});
-    }
+    await document.fonts?.ready?.catch(() => {});
 
     const styleEl = document.createElement('style');
     styleEl.id = 'zywrite-print-page-style';

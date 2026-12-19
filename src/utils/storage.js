@@ -762,7 +762,7 @@ export function sanitizeWorkspaceBackup(raw) {
     });
 
   const parsedExportedAt =
-    typeof raw.exportedAt === 'string' ? Date.parse(raw.exportedAt) : NaN;
+    typeof raw.exportedAt === 'string' ? Date.parse(raw.exportedAt) : Number.NaN;
 
   return {
     subjects,
